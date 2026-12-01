@@ -62,6 +62,57 @@ function exigirOwner(): void
         header('Location: /owner/empresa_cadastro.php');
         exit;
     }
+
+    if (!empresaTemAcessoAtivo((int) $_SESSION['company_id'])) {
+        header('Location: /owner/assinatura.php');
+        exit;
+    }
+}
+
+function empresaTemAcessoAtivo(int $companyId): bool
+{
+    if ($companyId < 1) {
+        return false;
+    }
+
+    $stmt = getDB()->prepare('
+        SELECT ativo, status_mensalidade
+        FROM companies
+        WHERE id = ?
+        LIMIT 1
+    ');
+    $stmt->execute([$companyId]);
+    $empresa = $stmt->fetch();
+
+    return $empresa
+        && (int) $empresa['ativo'] === 1
+        && $empresa['status_mensalidade'] === 'ativa';
+}
+
+function limiteProfissionaisAtivo(int $companyId): ?int
+{
+    $pdo = getDB();
+    $stmt = $pdo->prepare('
+        SELECT COUNT(*) FROM information_schema.tables
+        WHERE table_schema = DATABASE()
+          AND table_name IN (?, ?)
+    ');
+    $stmt->execute(['company_subscriptions', 'subscription_plans']);
+    if ((int) $stmt->fetchColumn() !== 2) {
+        return null;
+    }
+
+    $stmt = $pdo->prepare('
+        SELECT sp.limite_profissionais
+        FROM company_subscriptions cs
+        JOIN subscription_plans sp ON sp.id = cs.plan_id
+        WHERE cs.company_id = ? AND cs.status = "ativa"
+        LIMIT 1
+    ');
+    $stmt->execute([$companyId]);
+    $limite = $stmt->fetchColumn();
+
+    return $limite === false || $limite === null ? null : (int) $limite;
 }
 
 function companyIdDoOwner(): int

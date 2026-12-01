@@ -21,7 +21,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $pdo = getDB();
         $stmt = $pdo->prepare('
-            SELECT p.*, c.nome_fantasia, c.ativo AS empresa_ativa
+            SELECT p.*, c.nome_fantasia, c.ativo AS empresa_ativa,
+                   c.status_mensalidade AS empresa_status_mensalidade
             FROM profissionais p
             JOIN companies c ON c.id = p.company_id
             WHERE p.email = ?
@@ -36,6 +37,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $erro = 'Seu acesso está inativo. Fale com o responsável pelo estabelecimento.';
         } elseif (!(int) $prof['empresa_ativa']) {
             $erro = 'O estabelecimento está inativo.';
+        } elseif ($prof['empresa_status_mensalidade'] !== 'ativa') {
+            $erro = 'O acesso do estabelecimento está suspenso. Fale com o responsável.';
         } else {
             renovarSessaoAposLogin();
             $_SESSION['tipo']            = 'profissional';

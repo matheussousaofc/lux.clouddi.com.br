@@ -100,9 +100,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualiz
     $status_validos = ['ativa', 'atrasada', 'suspensa', 'cancelada'];
 
     if ($company_id && in_array($novo_status, $status_validos, true)) {
-        $stmt = $pdo->prepare('UPDATE companies SET status_mensalidade = ? WHERE id = ?');
-        $stmt->execute([$novo_status, $company_id]);
-        $sucesso = 'Status atualizado.';
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare('UPDATE companies SET status_mensalidade = ? WHERE id = ?');
+            $stmt->execute([$novo_status, $company_id]);
+            $stmt = $pdo->prepare('
+                SELECT COUNT(*) FROM information_schema.tables
+                WHERE table_schema = DATABASE() AND table_name = ?
+            ');
+            $stmt->execute(['company_subscriptions']);
+            if ((int) $stmt->fetchColumn() > 0) {
+                $stmt = $pdo->prepare('SELECT id, status FROM company_subscriptions WHERE company_id = ? FOR UPDATE');
+                $stmt->execute([$company_id]);
+                $assinatura = $stmt->fetch();
+                if ($assinatura) {
+                    $stmt = $pdo->prepare('
+                        UPDATE company_subscriptions
+                        SET inicio_vigencia = IF(? = ? AND status <> ?, CURRENT_DATE, inicio_vigencia),
+                            cancelada_em = IF(? = ?, NOW(), NULL),
+                            status = ?, atualizado_em = NOW()
+                        WHERE id = ?
+                    ');
+                    $stmt->execute([
+                        $novo_status, 'ativa', 'ativa', $novo_status, 'cancelada',
+                        $novo_status, $assinatura['id'],
+                    ]);
+                    $stmt = $pdo->prepare('
+                        INSERT INTO subscription_events (subscription_id, tipo_evento, status_anterior, status_novo)
+                        VALUES (?, "status_atualizado_manualmente", ?, ?)
+                    ');
+                    $stmt->execute([$assinatura['id'], $assinatura['status'], $novo_status]);
+                }
+            }
+            $pdo->commit();
+            $sucesso = 'Status atualizado.';
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Erro ao atualizar status da empresa: ' . $e->getMessage());
+            $erro = 'Não foi possível atualizar o status.';
+        }
     }
 }
 
@@ -146,6 +184,7 @@ function badgeStatus(string $status): string
     <nav class="flex-1 px-3 py-4 space-y-1">
       <a href="/master/dashboard.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">Dashboard</a>
       <a href="/master/empresas.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700">Empresas</a>
+      <a href="/master/assinaturas.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">Planos e assinaturas</a>
       <a href="/master/servicos.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">Serviços</a>
     </nav>
     <div class="p-3 border-t border-slate-200">

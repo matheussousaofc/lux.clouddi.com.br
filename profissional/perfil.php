@@ -14,6 +14,10 @@ if (($_SESSION['tipo'] ?? '') !== 'profissional') {
 $pdo = getDB();
 $profissionalId = (int) $_SESSION['profissional_id'];
 $companyId = (int) ($_SESSION['company_id'] ?? 0);
+if (!empresaTemAcessoAtivo($companyId)) {
+    header('Location: /owner/assinatura.php');
+    exit;
+}
 $erro = '';
 $sucesso = '';
 

@@ -29,13 +29,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_p
         if ($check->fetch()) {
             $erro = 'Já existe um profissional cadastrado com esse e-mail.';
         } else {
-            $hash = password_hash($senha, PASSWORD_DEFAULT);
-            $stmt = $pdo->prepare('
-                INSERT INTO profissionais (company_id, nome, email, senha_hash, status, pode_gerenciar_agenda_geral)
-                VALUES (?, ?, ?, ?, "ativo", ?)
-            ');
-            $stmt->execute([$companyId, $nome, $email, $hash, $podeGerenciarAgendaGeral]);
-            $sucesso = 'Profissional cadastrado com sucesso. O acesso já pode ser utilizado.';
+            $limite = limiteProfissionaisAtivo($companyId);
+            $stmt = $pdo->prepare('SELECT COUNT(*) FROM profissionais WHERE company_id = ? AND status = "ativo"');
+            $stmt->execute([$companyId]);
+            if ($limite !== null && (int) $stmt->fetchColumn() >= $limite) {
+                $erro = 'O limite de profissionais ativos do plano foi atingido.';
+            } else {
+                $hash = password_hash($senha, PASSWORD_DEFAULT);
+                $stmt = $pdo->prepare('
+                    INSERT INTO profissionais (company_id, nome, email, senha_hash, status, pode_gerenciar_agenda_geral)
+                    VALUES (?, ?, ?, ?, "ativo", ?)
+                ');
+                $stmt->execute([$companyId, $nome, $email, $hash, $podeGerenciarAgendaGeral]);
+                $sucesso = 'Profissional cadastrado com sucesso. O acesso já pode ser utilizado.';
+            }
         }
     }
 }
@@ -58,10 +65,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'alterar
     $novoStatus = $_POST['novo_status'] ?? '';
 
     if ($profId && in_array($novoStatus, ['ativo', 'inativo'], true)) {
-        // Garante isolamento: só altera profissional da própria empresa
-        $stmt = $pdo->prepare('UPDATE profissionais SET status = ? WHERE id = ? AND company_id = ?');
-        $stmt->execute([$novoStatus, $profId, $companyId]);
-        $sucesso = 'Status atualizado.';
+        $podeAtivar = true;
+        if ($novoStatus === 'ativo') {
+            $limite = limiteProfissionaisAtivo($companyId);
+            $stmt = $pdo->prepare('
+                SELECT COUNT(*) FROM profissionais
+                WHERE company_id = ? AND status = "ativo" AND id <> ?
+            ');
+            $stmt->execute([$companyId, $profId]);
+            $podeAtivar = $limite === null || (int) $stmt->fetchColumn() < $limite;
+        }
+        if (!$podeAtivar) {
+            $erro = 'O limite de profissionais ativos do plano foi atingido.';
+        } else {
+            // Garante isolamento: só altera profissional da própria empresa.
+            $stmt = $pdo->prepare('UPDATE profissionais SET status = ? WHERE id = ? AND company_id = ?');
+            $stmt->execute([$novoStatus, $profId, $companyId]);
+            $sucesso = 'Status atualizado.';
+        }
     }
 }
 
@@ -111,7 +132,7 @@ $profissionais = $profissionais->fetchAll();
         <label class="block text-sm font-medium text-gray-700 mb-1">Senha de acesso *</label>
         <input type="password" name="senha" required minlength="8" maxlength="72" class="w-full border rounded px-3 py-2">
       </div>
-      <div class="md:col-span-3 flex items-center gap-2">
+      <div id="permissoes" class="md:col-span-3 flex items-center gap-2">
         <input type="checkbox" name="pode_gerenciar_agenda_geral" id="permGeral" class="rounded">
         <label for="permGeral" class="text-sm text-gray-700">
           Permitir que este profissional edite e marque horários de qualquer profissional na agenda
@@ -135,7 +156,8 @@ $profissionais = $profissionais->fetchAll();
     <?php if (empty($profissionais)): ?>
       <p class="text-sm text-gray-500">Nenhum profissional cadastrado ainda.</p>
     <?php else: ?>
-      <table class="w-full text-sm">
+      <div class="overflow-x-auto">
+      <table class="w-full min-w-[640px] text-sm">
         <thead>
           <tr class="text-left text-gray-500 border-b">
             <th class="py-2 pr-4">Nome</th>
@@ -155,6 +177,7 @@ $profissionais = $profissionais->fetchAll();
                 </span>
               </td>
               <td class="py-2 pr-4">
+                <a href="/owner/profissional_editar.php?id=<?= (int) $p['id'] ?>" class="mr-3 text-xs text-purple-600 hover:underline">Editar</a>
                 <form method="POST" class="inline">
                   <input type="hidden" name="acao" value="alterar_status">
                   <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
@@ -169,6 +192,7 @@ $profissionais = $profissionais->fetchAll();
           <?php endforeach; ?>
         </tbody>
       </table>
+      </div>
     <?php endif; ?>
   </section>
 

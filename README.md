@@ -25,3 +25,12 @@ Para gerar um hash de senha master, execute `php gerar-hash.php` em um terminal 
 - O dump usa collation `utf8mb4_uca1400_ai_ci`; confirme compatibilidade da versão MariaDB de produção antes de importá-lo.
 - As telas carregam Tailwind via CDN; a interface depende de acesso externo ou de uma versão local do CSS.
 - Configure o servidor web para não executar scripts dentro das pastas de uploads e mantenha TLS ativo.
+- O `.htaccess` bloqueia downloads do dump SQL, arquivos de ambiente/documentação e execução de scripts em `uploads`; ele só protege implantações Apache. Em Nginx, configure regras equivalentes e prefira apontar a raiz pública para uma pasta dedicada sem o dump, os arquivos de migração e demais arquivos de desenvolvimento.
+
+Para desenvolvimento local, configure o banco e aplique a migração primeiro; depois inicie o servidor PHP apenas na máquina local com `php -S 127.0.0.1:8000 -t .`. O servidor embutido do PHP não deve ser usado como servidor de produção.
+
+## Funcionalidades recentes e migração
+
+As telas ampliadas de agenda, configurações, equipe, comandas e gestão de planos dependem do schema aditivo em `database/migrations/2026-12-01-saas-features.sql`. Faça backup e confirme o banco de destino antes de executar a migração; ela foi escrita para MariaDB e deve ser aplicada uma única vez. Não foi aplicada automaticamente e não altera/remover registros existentes, mas cria tabelas e colunas necessárias às novas telas.
+
+O painel Master permite cadastrar planos mensais, vincular empresas e alterar o status manualmente. Os status `ativa`, `atrasada`, `suspensa` e `cancelada` controlam o acesso da empresa; qualquer estado diferente de `ativa` bloqueia o sistema imediatamente, sem período de carência. O limite de profissionais do plano é aplicado a novos cadastros e reativações. Não há cobrança automática, checkout, webhook, processamento de pagamento ou gateway configurado. A integração de pagamentos deve ser escolhida e implementada antes de anunciar cobrança recorrente ou vender acesso de forma autônoma.

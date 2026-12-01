@@ -1,4 +1,5 @@
 .env
 .env.*
-/uploads/
+/uploads/*
+!/uploads/.htaccess
 /includes/config.local.php
