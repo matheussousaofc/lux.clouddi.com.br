@@ -77,6 +77,39 @@ function existeConflito(PDO $pdo, int $companyId, int $profissionalId, string $i
     return $stmt->fetchColumn() !== false;
 }
 
+function obterTodosHorariosTrabalho(PDO $pdo, int $companyId): array
+{
+    $stmt = $pdo->prepare(
+        'SELECT dia_semana, hora_inicio, hora_fim
+        FROM business_hours
+        WHERE company_id = ? AND professional_id IS NULL
+        ORDER BY dia_semana, id'
+    );
+    $stmt->execute([$companyId]);
+    $horarios = [];
+
+    while ($row = $stmt->fetch()) {
+        $diaNome = match ((int) $row['dia_semana']) {
+            0 => 'Todos os dias',
+            1 => 'Domingo',
+            2 => 'Segunda-feira',
+            3 => 'Terça-feira',
+            4 => 'Quarta-feira',
+            5 => 'Quinta-feira',
+            6 => 'Sexta-feira',
+            7 => 'Sábado',
+            default => 'Dia não identificado',
+        };
+        $horarios[] = [
+            'dia' => $diaNome,
+            'abertura' => substr((string) $row['hora_inicio'], 0, 5),
+            'fechamento' => substr((string) $row['hora_fim'], 0, 5),
+        ];
+    }
+
+    return $horarios;
+}
+
 if (isset($_GET['acao']) && $_GET['acao'] === 'listar') {
     $data = (string) ($_GET['data'] ?? date('Y-m-d'));
     if (!dataIsoValida($data)) {
@@ -127,6 +160,11 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'opcoes') {
         'meuProfissionalId' => $meuProfissionalId,
         'csrfToken' => tokenCsrf(),
     ]);
+}
+
+if (isset($_GET['acao']) && $_GET['acao'] === 'horarios') {
+    $horarios = obterTodosHorariosTrabalho($pdo, $companyId);
+    responderJson(['ok' => true, 'horarios' => $horarios]);
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar') {
@@ -315,16 +353,24 @@ header('Content-Type: text/html; charset=utf-8');
   </div>
 </header>
 
-<main class="max-w-5xl mx-auto p-6 space-y-6">
+<main class="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
 
-  <div class="bg-white rounded-xl shadow p-4 flex items-center gap-3">
-    <label class="text-sm text-gray-600">Data:</label>
-    <input type="date" id="filtroData" class="border rounded px-3 py-2 text-sm">
-    <span class="text-xs text-gray-400 ml-auto">Clique em um horário livre para agendar. Clique em um agendamento existente para editar.</span>
+  <div class="bg-white border border-gray-200 rounded-xl shadow-sm p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+    <label for="filtroData" class="text-sm font-medium text-gray-700">Data dos agendamentos</label>
+    <input type="date" id="filtroData" class="w-full sm:w-auto border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500">
+    <span class="text-xs text-gray-500 sm:ml-auto">Selecione uma linha para abrir e editar o agendamento.</span>
   </div>
 
-  <div id="gradeHorarios" class="bg-white rounded-xl shadow p-6">
+  <div id="gradeHorarios" class="bg-white border border-gray-200 rounded-xl shadow-sm overflow-hidden">
     <p class="text-sm text-gray-400">Carregando agenda...</p>
+  </div>
+
+  <!-- Sidebar de horários de trabalho -->
+  <div id="sidebarHorarios" class="bg-white rounded-xl shadow p-6 mt-4 max-h-[calc(100vh-140px)] overflow-y-auto">
+    <h3 class="text-sm font-medium text-gray-700 mb-4">Horário de Funcionamento</h3>
+    <div id="horariosConteudo">
+      <p class="text-sm text-gray-500">Carregando horário...</p>
+    </div>
   </div>
 
 </main>
@@ -610,55 +656,131 @@ async function carregarAgenda() {
   const json = await res.json();
   const container = document.getElementById('gradeHorarios');
 
-  if (!json.agendamentos.length) {
+  if (!res.ok || !json.ok) {
     container.innerHTML = `
-      <p class="text-sm text-gray-400 mb-4">Nenhum agendamento para esta data.</p>
-      <button onclick="abrirModalNovo('09:00')" class="text-sm bg-purple-600 text-white px-4 py-2 rounded hover:bg-purple-700">
-        + Novo agendamento
-      </button>
+      <div class="p-6 text-sm text-red-700 bg-red-50">
+        ${escaparHtml(json.erro || 'Não foi possível carregar os agendamentos. Tente novamente.')}
+      </div>
     `;
     return;
   }
 
+  const agendamentos = json.agendamentos;
+  const quantidade = agendamentos.length;
+  const statusLabels = {
+    agendado: 'Agendado',
+    concluido: 'Concluído',
+    cancelado: 'Cancelado',
+    no_show: 'Não compareceu',
+  };
+  const statusStyles = {
+    agendado: 'bg-purple-50 text-purple-700 ring-purple-600/20',
+    concluido: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+    cancelado: 'bg-red-50 text-red-700 ring-red-600/20',
+    no_show: 'bg-amber-50 text-amber-700 ring-amber-600/20',
+  };
+
   container.innerHTML = `
-    <div class="flex justify-end mb-3">
-      <button onclick="abrirModalNovo('09:00')" class="text-sm bg-purple-600 text-white px-4 py-2 rounded hover:bg-purple-700">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-gray-200 bg-white p-4 sm:px-6">
+      <div>
+        <h2 class="text-base font-semibold text-gray-900">Agendamentos</h2>
+        <p class="mt-1 text-sm text-gray-500">${quantidade} ${quantidade === 1 ? 'atendimento' : 'atendimentos'} nesta data</p>
+      </div>
+      <button onclick="abrirModalNovo('09:00')" class="inline-flex items-center justify-center rounded-lg bg-purple-600 px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2">
         + Novo agendamento
       </button>
     </div>
-    <table class="w-full text-sm">
-      <thead>
-        <tr class="text-left text-gray-500 border-b">
-          <th class="py-2 pr-4">Horário</th>
-          <th class="py-2 pr-4">Profissional</th>
-          <th class="py-2 pr-4">Serviço</th>
-          <th class="py-2 pr-4">Cliente</th>
-          <th class="py-2 pr-4">Valor</th>
-          <th class="py-2 pr-4">Criado por</th>
-          <th class="py-2 pr-4">Status</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${json.agendamentos.map(a => `
-          <tr class="border-b last:border-0 cursor-pointer hover:bg-purple-50" onclick="abrirModalEdicao(${a.id})">
-            <td class="py-2 pr-4 font-medium text-gray-800">${escaparHtml(a.hora_inicio)} - ${escaparHtml(a.hora_fim)}</td>
-            <td class="py-2 pr-4 text-gray-600">${escaparHtml(a.profissional_nome)}</td>
-            <td class="py-2 pr-4 text-gray-600">${escaparHtml(a.servico_nome)}</td>
-            <td class="py-2 pr-4 text-gray-600">${escaparHtml(a.cliente_nome)}</td>
-            <td class="py-2 pr-4 text-gray-600">R$ ${parseFloat(a.valor).toFixed(2).replace('.', ',')}</td>
-            <td class="py-2 pr-4 text-gray-400 text-xs">${escaparHtml(a.criado_por_nome)}${a.atualizado_por_nome ? ' (editado por ' + escaparHtml(a.atualizado_por_nome) + ')' : ''}</td>
-            <td class="py-2 pr-4 text-gray-600">${escaparHtml(a.status)}</td>
-          </tr>
-        `).join('')}
-      </tbody>
-    </table>
+    ${quantidade ? `
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[960px] text-left text-sm">
+          <thead class="bg-purple-50/70 text-xs uppercase tracking-wide text-purple-900">
+            <tr>
+              <th scope="col" class="px-5 py-3.5 font-semibold">Data e horário</th>
+              <th scope="col" class="px-5 py-3.5 font-semibold">Cliente</th>
+              <th scope="col" class="px-5 py-3.5 font-semibold">Serviço</th>
+              <th scope="col" class="px-5 py-3.5 font-semibold">Profissional</th>
+              <th scope="col" class="px-5 py-3.5 font-semibold">Valor</th>
+              <th scope="col" class="px-5 py-3.5 font-semibold">Status</th>
+              <th scope="col" class="px-5 py-3.5 font-semibold">Criado por</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-gray-100">
+            ${agendamentos.map(a => {
+              const status = String(a.status || '');
+              const statusLabel = statusLabels[status] || escaparHtml(status);
+              const statusClass = statusStyles[status] || 'bg-gray-100 text-gray-700 ring-gray-500/20';
+              const valor = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(a.valor));
+              return `
+                <tr class="cursor-pointer transition hover:bg-purple-50/60 focus-within:bg-purple-50/60" onclick="abrirModalEdicao(${Number(a.id)})" title="Abrir agendamento para edição">
+                  <td class="whitespace-nowrap px-5 py-4">
+                    <span class="block font-medium text-gray-900">${escaparHtml(formatarDataBR(a.data_atendimento))}</span>
+                    <span class="mt-1 block text-xs text-gray-500">${escaparHtml(a.hora_inicio)} – ${escaparHtml(a.hora_fim)}</span>
+                  </td>
+                  <td class="px-5 py-4 font-medium text-gray-800">${escaparHtml(a.cliente_nome)}</td>
+                  <td class="px-5 py-4 text-gray-600">${escaparHtml(a.servico_nome)}</td>
+                  <td class="px-5 py-4 text-gray-600">${escaparHtml(a.profissional_nome)}</td>
+                  <td class="whitespace-nowrap px-5 py-4 font-medium text-gray-800">${valor}</td>
+                  <td class="whitespace-nowrap px-5 py-4">
+                    <span class="inline-flex rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${statusClass}">${statusLabel}</span>
+                  </td>
+                  <td class="px-5 py-4 text-xs text-gray-500">
+                    <span class="block">${escaparHtml(a.criado_por_nome)}</span>
+                    ${a.atualizado_por_nome ? `<span class="mt-1 block text-gray-400">Editado por ${escaparHtml(a.atualizado_por_nome)}</span>` : ''}
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    ` : `
+      <div class="px-6 py-12 text-center">
+        <p class="text-sm font-medium text-gray-700">Nenhum agendamento nesta data</p>
+        <p class="mt-1 text-sm text-gray-500">Escolha outra data ou cadastre um novo atendimento.</p>
+      </div>
+    `}
   `;
 }
 
-document.getElementById('filtroData').addEventListener('change', carregarAgenda);
+document.getElementById('filtroData').addEventListener('change', () => {
+  carregarAgenda();
+});
 
-carregarOpcoes().then(carregarAgenda).catch(erro => {
+async function carregarHorarios() {
+  const res = await fetch(BASE + '?acao=horarios');
+  const json = await res.json();
+
+  if (!res.ok || !json.ok) {
+    document.getElementById('horariosConteudo').innerHTML = '<p class="text-sm text-gray-500">Erro ao carregar horário.</p>';
+    return;
+  }
+
+  const horarios = json.horarios;
+  let html = '';
+
+  if (Array.isArray(horarios) && horarios.length > 0) {
+    html = `
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        ${horarios.map(horario => `
+          <div class="flex items-center justify-between gap-3 rounded-lg bg-gray-50 px-3 py-2 text-sm">
+            <span class="font-medium text-gray-700">${escaparHtml(horario.dia)}</span>
+            <span class="whitespace-nowrap text-gray-600">${escaparHtml(horario.abertura)} às ${escaparHtml(horario.fechamento)}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  } else {
+    html = '<p class="text-sm text-gray-500">Horário não configurado.</p>';
+  }
+
+  document.getElementById('horariosConteudo').innerHTML = html;
+}
+
+carregarOpcoes().then(() => {
+  return Promise.all([carregarAgenda(), carregarHorarios()]);
+}).catch(erro => {
   document.getElementById('gradeHorarios').textContent = erro.message;
+  document.getElementById('horariosConteudo').textContent = erro.message;
 });
 </script>
 
