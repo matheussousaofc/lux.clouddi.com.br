@@ -34,8 +34,9 @@ $empresas = $pdo->query('SELECT id, nome_fantasia FROM companies ORDER BY nome_f
 <style>
   body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 </style>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="bg-slate-50 min-h-screen flex text-slate-800">
+<body class="app-theme app-master bg-slate-50 min-h-screen flex text-slate-800">
 
 <!-- Sidebar -->
 <aside class="w-60 bg-white border-r border-slate-200 flex flex-col shrink-0 min-h-screen">

@@ -211,8 +211,9 @@ $servicos = $stmt->fetchAll();
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Editar profissional</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="min-h-screen bg-gray-50 text-gray-800">
+<body class="app-theme app-owner min-h-screen bg-gray-50 text-gray-800">
 <header class="border-b bg-white px-4 py-4 sm:px-6">
   <div class="mx-auto flex max-w-6xl items-center justify-between gap-3">
     <h1 class="text-lg font-bold">Editar profissional</h1>

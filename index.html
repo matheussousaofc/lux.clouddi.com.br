@@ -4,50 +4,74 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Lux ERP - Acesso</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="assets/css/lux-theme.css">
 </head>
-<body class="bg-gray-50 min-h-screen flex flex-col">
-
-  <header class="px-6 py-6 text-center">
-    <h1 class="text-xl font-bold text-gray-900">Clouddi ERP</h1>
-    <p class="text-sm text-gray-500 mt-1">Escolha como você deseja acessar o sistema</p>
+<body class="app-theme app-public">
+  <div class="landing-shell">
+    <header class="landing-header">
+      <a class="landing-brand" href="/" aria-label="Clouddi ERP — página inicial">
+        <span class="landing-brand-mark" aria-hidden="true">C</span>
+        <span>clouddi<span class="landing-brand-dot">.</span></span>
+      </a>
+      <span class="landing-header-note">Sistema de gestão para atendimento</span>
   </header>
 
-  <main class="flex-1 flex items-center justify-center px-6 pb-12">
-    <div class="w-full max-w-3xl grid grid-cols-1 md:grid-cols-2 gap-6">
-
-      <!-- Proprietário -->
-      <a href="/owner/login.php"
-        class="group bg-white border border-gray-200 rounded-2xl p-8 flex flex-col items-center text-center shadow-sm hover:shadow-md hover:border-purple-300 transition">
-        <div class="w-14 h-14 rounded-full bg-purple-50 flex items-center justify-center mb-5 group-hover:bg-purple-100 transition">
-          <svg class="w-7 h-7 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" />
-          </svg>
+    <main class="landing-main">
+      <section class="landing-intro" aria-labelledby="landing-title">
+        <p class="landing-eyebrow"><span></span> Sua rotina, mais organizada</p>
+        <h1 id="landing-title">Mais cuidado com cada detalhe do seu negócio.</h1>
+        <p class="landing-description">
+          Agendamentos, equipe e financeiro em um só lugar. Entre no espaço certo para continuar.
+        </p>
+        <div class="landing-highlights" aria-label="Recursos do sistema">
+          <span><b aria-hidden="true">✓</b> Agenda organizada</span>
+          <span><b aria-hidden="true">✓</b> Gestão da equipe</span>
+          <span><b aria-hidden="true">✓</b> Acompanhamento financeiro</span>
         </div>
-        <h2 class="text-base font-semibold text-gray-900 mb-2">Sou Proprietário</h2>
-        <p class="text-sm text-gray-500 mb-6">Gerencie sua empresa, equipe, serviços e caixa.</p>
-        <span class="text-sm font-medium text-purple-600 group-hover:underline">Entrar como proprietário →</span>
-      </a>
+      </section>
 
-      <!-- Profissional -->
-      <a href="/profissional/login.php"
-        class="group bg-white border border-gray-200 rounded-2xl p-8 flex flex-col items-center text-center shadow-sm hover:shadow-md hover:border-purple-300 transition">
-        <div class="w-14 h-14 rounded-full bg-purple-50 flex items-center justify-center mb-5 group-hover:bg-purple-100 transition">
-          <svg class="w-7 h-7 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14c-4.418 0-8 2.239-8 5v1h16v-1c0-2.761-3.582-5-8-5z" />
-          </svg>
+      <section class="landing-access" aria-labelledby="access-title">
+        <div class="landing-access-heading">
+          <p class="landing-eyebrow">Acesso seguro</p>
+          <h2 id="access-title">Como deseja entrar?</h2>
         </div>
-        <h2 class="text-base font-semibold text-gray-900 mb-2">Sou Profissional</h2>
-        <p class="text-sm text-gray-500 mb-6">Acesse sua agenda e gerencie seus atendimentos.</p>
-        <span class="text-sm font-medium text-purple-600 group-hover:underline">Entrar como profissional →</span>
-      </a>
 
-    </div>
-  </main>
+        <a href="/owner/login.php" class="access-card">
+          <span class="access-icon access-icon-owner" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M3.75 20.25h16.5M5.25 20.25V7.5L12 3.75l6.75 3.75v12.75M9 20.25v-6h6v6M8.25 9.75h.008v.008H8.25V9.75Zm7.5 0h.008v.008h-.008V9.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="access-copy">
+            <span class="access-role">PAINEL DA EMPRESA</span>
+            <span class="access-title">Sou proprietário</span>
+            <span class="access-description">Gerencie sua empresa, equipe, serviços e caixa.</span>
+          </span>
+          <span class="access-arrow" aria-hidden="true">→</span>
+        </a>
 
-  <footer class="text-center text-xs text-gray-400 pb-6">
-    &copy; 2026 Clouddi ERP. Todos os direitos reservados.
-  </footer>
+        <a href="/profissional/login.php" class="access-card">
+          <span class="access-icon access-icon-professional" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 12a4.125 4.125 0 1 0 0-8.25A4.125 4.125 0 0 0 12 12Zm-8.25 8.25v-1.125a6.375 6.375 0 0 1 6.375-6.375h3.75a6.375 6.375 0 0 1 6.375 6.375v1.125H3.75Z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <span class="access-copy">
+            <span class="access-role">ÁREA DE ATENDIMENTO</span>
+            <span class="access-title">Sou profissional</span>
+            <span class="access-description">Acesse sua agenda e gerencie seus atendimentos.</span>
+          </span>
+          <span class="access-arrow" aria-hidden="true">→</span>
+        </a>
 
+        <p class="landing-access-footnote">Selecione o perfil associado à sua conta.</p>
+      </section>
+    </main>
+
+    <footer class="landing-footer">
+      <span>&copy; 2026 Clouddi ERP. Todos os direitos reservados.</span>
+      <span>Simples para você. Completo para o seu negócio.</span>
+    </footer>
+  </div>
 </body>
 </html>

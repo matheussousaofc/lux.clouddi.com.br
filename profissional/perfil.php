@@ -118,14 +118,19 @@ if (!$profissional) {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Meu perfil</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="bg-gray-50 min-h-screen">
+<body class="app-theme app-professional bg-gray-50 min-h-screen">
 
 <header class="bg-white border-b px-6 py-4 flex items-center justify-between">
   <h1 class="text-lg font-bold text-gray-800">Meu perfil</h1>
-  <a href="/owner/agenda.php" class="text-sm text-purple-600 hover:underline">Voltar para a agenda</a>
+  <nav class="flex items-center gap-4 text-sm">
+    <a href="/owner/dashboard.php" class="text-indigo-600 hover:underline">Dashboard</a>
+    <a href="/owner/agenda.php" class="text-purple-600 hover:underline">Agenda</a>
+  </nav>
 </header>
 
 <main class="max-w-md mx-auto p-6">

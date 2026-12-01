@@ -51,8 +51,9 @@ function moeda(?float $v): string
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 3px; }
 </style>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen">
+<body class="app-theme app-master bg-slate-50 text-slate-800 min-h-screen">
 
 <div class="flex min-h-screen">
 

@@ -96,8 +96,9 @@ $profissionais = $profissionais->fetchAll();
 <meta charset="UTF-8">
 <title>Profissionais</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="bg-gray-50 min-h-screen">
+<body class="app-theme app-owner bg-gray-50 min-h-screen">
 <header class="bg-white border-b px-6 py-4 flex items-center justify-between">
   <h1 class="text-lg font-bold text-gray-800">Profissionais</h1>
   <div class="flex items-center gap-4">

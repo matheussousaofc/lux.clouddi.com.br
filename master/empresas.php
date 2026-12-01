@@ -172,8 +172,9 @@ function badgeStatus(string $status): string
 <title>Empresas - Painel Master</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }</style>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="bg-slate-50 text-slate-800 min-h-screen">
+<body class="app-theme app-master bg-slate-50 text-slate-800 min-h-screen">
 
 <div class="flex min-h-screen">
   <aside class="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0">

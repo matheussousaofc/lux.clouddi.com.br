@@ -28,10 +28,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Login Master - Lux ERP</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="bg-gray-100 min-h-screen flex items-center justify-center">
+<body class="app-theme app-master app-auth bg-gray-100 min-h-screen flex items-center justify-center">
   <form method="POST" class="bg-white p-8 rounded-xl shadow-md w-full max-w-sm">
     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
     <h1 class="text-xl font-bold mb-6 text-gray-800">Acesso Master</h1>

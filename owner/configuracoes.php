@@ -206,8 +206,9 @@ $diasSemana = [1 => 'Domingo', 2 => 'Segunda-feira', 3 => 'Terça-feira', 4 => '
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Configurações</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="min-h-screen bg-gray-50 text-gray-800">
+<body class="app-theme app-owner min-h-screen bg-gray-50 text-gray-800">
 <header class="border-b bg-white">
   <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
     <div><p class="text-xs font-semibold uppercase tracking-wide text-purple-600">Clouddi ERP</p><h1 class="text-lg font-bold">Configurações do estabelecimento</h1></div>

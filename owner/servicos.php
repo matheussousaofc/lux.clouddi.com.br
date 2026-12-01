@@ -61,8 +61,9 @@ $servicos = $stmt->fetchAll();
 <meta charset="UTF-8">
 <title>Serviços</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="bg-gray-50 min-h-screen">
+<body class="app-theme app-owner bg-gray-50 min-h-screen">
 <header class="bg-white border-b px-6 py-4 flex items-center justify-between">
   <h1 class="text-lg font-bold text-gray-800">Serviços</h1>
   <a href="/owner/dashboard.php" class="text-sm text-purple-600 hover:underline">← Voltar ao painel</a>

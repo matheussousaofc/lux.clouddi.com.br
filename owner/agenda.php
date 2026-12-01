@@ -662,12 +662,14 @@ header('Content-Type: text/html; charset=utf-8');
 <meta charset="UTF-8">
 <title>Agenda</title>
 <script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
-<body class="bg-gray-50 min-h-screen">
+<body class="app-theme app-owner bg-gray-50 min-h-screen">
 
 <header class="bg-white border-b px-6 py-4 flex items-center justify-between">
   <h1 class="text-lg font-bold text-gray-800">Agenda do salão</h1>
   <div class="flex items-center gap-4">
+    <a href="/owner/dashboard.php" class="text-sm text-indigo-600 hover:underline">Dashboard</a>
     <?php if ($tipoUsuario === 'profissional'): ?>
       <a href="/profissional/perfil.php" class="text-sm text-purple-600 hover:underline">Meu perfil</a>
     <?php endif; ?>

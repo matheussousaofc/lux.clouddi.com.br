@@ -183,8 +183,8 @@ $assinaturas = $pdo->query('
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Assinaturas · Master</title><script src="https://cdn.tailwindcss.com"></script></head>
-<body class="min-h-screen bg-slate-50 text-slate-800">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Assinaturas · Master</title><script src="https://cdn.tailwindcss.com"></script><link rel="stylesheet" href="/assets/css/lux-theme.css"></head>
+<body class="app-theme app-master min-h-screen bg-slate-50 text-slate-800">
 <header class="border-b bg-white px-4 py-4 sm:px-6"><div class="mx-auto flex max-w-7xl items-center justify-between"><div><p class="text-xs font-semibold uppercase tracking-wide text-indigo-600">Lux ERP · Master</p><h1 class="text-lg font-bold">Planos e assinaturas</h1></div><a href="/master/empresas.php" class="text-sm text-indigo-700 hover:underline">Empresas</a></div></header>
 <main class="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
   <div role="note" class="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">Modo de preparação manual: nenhum gateway foi escolhido. Alterar o status aqui libera ou suspende acesso manualmente, mas não gera cobrança recorrente nem confirma pagamentos.</div>
