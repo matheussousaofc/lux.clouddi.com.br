@@ -36,6 +36,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body class="app-theme app-master app-auth bg-gray-100 min-h-screen flex items-center justify-center">
   <form method="POST" class="bg-white p-8 rounded-xl shadow-md w-full max-w-sm">
     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
+    <a class="auth-brand" href="/" aria-label="Clouddi ERP — página inicial">
+      <span class="auth-brand-mark" aria-hidden="true">C</span>
+      <span>clouddi<span class="auth-brand-dot">.</span></span>
+    </a>
     <h1 class="text-xl font-bold mb-6 text-gray-800">Acesso Master</h1>
 
     <?php if ($erro): ?>

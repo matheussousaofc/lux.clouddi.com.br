@@ -64,6 +64,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <body class="app-theme app-auth bg-gray-50 min-h-screen flex items-center justify-center">
 
 <div class="bg-white rounded-xl shadow p-8 w-full max-w-sm">
+  <a class="auth-brand" href="/" aria-label="Clouddi ERP — página inicial">
+    <span class="auth-brand-mark" aria-hidden="true">C</span>
+    <span>clouddi<span class="auth-brand-dot">.</span></span>
+  </a>
   <h1 class="text-lg font-bold text-gray-800 mb-1">Acesso do profissional</h1>
   <p class="text-sm text-gray-500 mb-6">Entre com o e-mail e senha cadastrados pelo seu responsável.</p>
 

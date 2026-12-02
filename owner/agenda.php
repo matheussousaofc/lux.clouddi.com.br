@@ -5,6 +5,7 @@
  * outro profissional se tiver a permissão pode_gerenciar_agenda_geral = 1.
  */
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/theme.php';
 
 iniciarSessao();
 $tipoUsuario = $_SESSION['tipo'] ?? '';
@@ -655,31 +656,24 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'detalhe') {
 
 // ===================== PÁGINA HTML =====================
 header('Content-Type: text/html; charset=utf-8');
+$appCurrentPage = 'agenda';
+$appPageTitle = 'Agenda';
+$appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agenda</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
+<style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-owner bg-gray-50 min-h-screen">
-
-<header class="bg-white border-b px-6 py-4 flex items-center justify-between">
-  <h1 class="text-lg font-bold text-gray-800">Agenda do salão</h1>
-  <div class="flex items-center gap-4">
-    <a href="/owner/dashboard.php" class="text-sm text-indigo-600 hover:underline">Dashboard</a>
-    <?php if ($tipoUsuario === 'profissional'): ?>
-      <a href="/profissional/perfil.php" class="text-sm text-purple-600 hover:underline">Meu perfil</a>
-    <?php endif; ?>
-    <span class="text-sm text-gray-600">Logado como <?= htmlspecialchars($usuarioNome) ?> (<?= $tipoUsuario ?>)</span>
-    <a href="/includes/logout.php" class="text-sm text-red-600 hover:underline">Sair</a>
-  </div>
-</header>
-
-<main class="mx-auto flex max-w-[1600px] flex-col gap-4 p-3 sm:p-5 lg:flex-row">
-  <aside class="w-full shrink-0 space-y-4 lg:w-64">
+<?php require __DIR__ . '/../includes/app_navigation.php'; ?>
+<main class="app-agenda-layout mx-auto flex max-w-[1600px] flex-col gap-4 p-3 sm:p-5 lg:flex-row">
+  <aside class="app-agenda-sidebar w-full shrink-0 space-y-4 lg:w-64">
     <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
       <div class="mb-3 flex items-center justify-between">
         <h2 class="text-sm font-semibold text-gray-800">Calendário</h2>
@@ -703,7 +697,7 @@ header('Content-Type: text/html; charset=utf-8');
     </section>
   </aside>
 
-  <section class="min-w-0 flex-1 space-y-4">
+  <section class="app-agenda-content min-w-0 flex-1 space-y-4">
     <div class="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
       <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
         <div class="flex flex-wrap items-center gap-2">
@@ -715,8 +709,10 @@ header('Content-Type: text/html; charset=utf-8');
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button id="bloquearHorario" type="button" class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50">Bloquear horário</button>
-          <a href="/owner/servicos.php" class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50">Serviços</a>
-          <a href="/owner/financeiro.php" class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50">Comandas</a>
+          <?php if ($tipoUsuario === 'owner'): ?>
+            <a href="/owner/servicos.php" class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50">Serviços</a>
+            <a href="/owner/financeiro.php" class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50">Comandas</a>
+          <?php endif; ?>
           <button onclick="abrirModalNovo('09:00')" type="button" class="rounded-lg bg-purple-600 px-3 py-2 text-sm font-medium text-white hover:bg-purple-700">+ Novo agendamento</button>
         </div>
       </div>
@@ -730,7 +726,7 @@ header('Content-Type: text/html; charset=utf-8');
       </div>
     </div>
 
-    <div id="gradeHorarios" class="min-h-96 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
+    <div id="gradeHorarios" class="app-agenda-grid min-h-96 overflow-x-auto overflow-y-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
       <p class="p-6 text-sm text-gray-400">Carregando agenda...</p>
     </div>
   </section>

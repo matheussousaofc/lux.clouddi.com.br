@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/theme.php';
 exigirOwner();
 
 $pdo = getDB();
@@ -94,18 +95,19 @@ $profissionais = $profissionais->fetchAll();
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Profissionais</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
+<style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-owner bg-gray-50 min-h-screen">
-<header class="bg-white border-b px-6 py-4 flex items-center justify-between">
-  <h1 class="text-lg font-bold text-gray-800">Profissionais</h1>
-  <div class="flex items-center gap-4">
-    <a href="/owner/dashboard.php" class="text-sm text-purple-600 hover:underline">← Painel</a>
-    <a href="/includes/logout.php" class="text-sm text-red-600 hover:underline">Sair</a>
-  </div>
-</header>
+<?php
+$appCurrentPage = 'equipe';
+$appPageTitle = 'Equipe';
+$appPageSubtitle = 'Gerencie os acessos e os profissionais do estabelecimento.';
+require __DIR__ . '/../includes/app_navigation.php';
+?>
 
 <main class="max-w-4xl mx-auto p-6 space-y-8">
 

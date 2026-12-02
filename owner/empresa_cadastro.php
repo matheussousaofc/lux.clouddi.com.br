@@ -23,14 +23,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $telefone = trim($_POST['telefone'] ?? '');
     $email    = trim($_POST['email'] ?? '');
     $cpf      = trim($_POST['cpf'] ?? '');
-    $status   = $_POST['status'] ?? 'ativa';
-
     if ($nome === '' || strlen($nome) > 160) {
         $erro = 'Informe o nome da empresa.';
     } elseif ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) {
         $erro = 'Informe um e-mail válido para a empresa.';
-    } elseif (!in_array($status, ['ativa', 'atrasada', 'suspensa', 'cancelada'], true)) {
-        $erro = 'Status da empresa inválido.';
     } else {
         $fotoPath = null;
 
@@ -79,9 +75,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $stmt = $pdo->prepare('
                     INSERT INTO companies (nome_fantasia, telefone, email_contato, foto, cpf, status_mensalidade)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, "suspensa")
                 ');
-                $stmt->execute([$nome, $telefone ?: null, $email ?: null, $fotoPath, $cpf ?: null, $status]);
+                $stmt->execute([$nome, $telefone ?: null, $email ?: null, $fotoPath, $cpf ?: null]);
                 $companyId = (int) $pdo->lastInsertId();
 
                 $stmtSettings = $pdo->prepare('
@@ -122,6 +118,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <div class="bg-white shadow rounded-xl p-8 w-full max-w-lg">
   <h1 class="text-lg font-bold text-gray-800 mb-1">Finalize seu cadastro</h1>
   <p class="text-sm text-gray-500 mb-6">Precisamos dos dados da sua empresa para liberar o acesso completo.</p>
+  <p class="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+    Após o cadastro, o administrador precisa liberar o acesso. A ativação não é automática porque ainda não há gateway de pagamento configurado.
+  </p>
 
   <?php if ($erro): ?>
     <div class="bg-red-100 text-red-700 text-sm p-3 rounded mb-4"><?= htmlspecialchars($erro) ?></div>
@@ -148,15 +147,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <div>
       <label class="block text-sm font-medium text-gray-700 mb-1">Foto / Logo</label>
       <input type="file" name="foto" accept=".jpg,.jpeg,.png,.webp" class="w-full border rounded px-3 py-2">
-    </div>
-    <div>
-      <label class="block text-sm font-medium text-gray-700 mb-1">Status</label>
-      <select name="status" class="w-full border rounded px-3 py-2">
-        <option value="ativa">Ativa</option>
-        <option value="atrasada">Atrasada</option>
-        <option value="suspensa">Suspensa</option>
-        <option value="cancelada">Cancelada</option>
-      </select>
     </div>
     <button type="submit" class="w-full bg-purple-600 text-white font-medium py-2 rounded hover:bg-purple-700 transition">
       Concluir cadastro

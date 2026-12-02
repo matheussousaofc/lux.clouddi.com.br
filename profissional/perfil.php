@@ -4,6 +4,7 @@
  * ser editados a qualquer momento após o login.
  */
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/theme.php';
 
 iniciarSessao();
 if (($_SESSION['tipo'] ?? '') !== 'profissional') {
@@ -113,6 +114,10 @@ if (!$profissional) {
     http_response_code(404);
     exit('Perfil não encontrado.');
 }
+$fotoUrlExibicao = trim((string) ($profissional['foto_url'] ?? ''));
+if ($fotoUrlExibicao !== '') {
+    $fotoUrlExibicao = '/' . ltrim($fotoUrlExibicao, '/');
+}
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -122,16 +127,15 @@ if (!$profissional) {
 <title>Meu perfil</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
+<style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-professional bg-gray-50 min-h-screen">
-
-<header class="bg-white border-b px-6 py-4 flex items-center justify-between">
-  <h1 class="text-lg font-bold text-gray-800">Meu perfil</h1>
-  <nav class="flex items-center gap-4 text-sm">
-    <a href="/owner/dashboard.php" class="text-indigo-600 hover:underline">Dashboard</a>
-    <a href="/owner/agenda.php" class="text-purple-600 hover:underline">Agenda</a>
-  </nav>
-</header>
+<?php
+$appCurrentPage = 'perfil';
+$appPageTitle = 'Meu perfil';
+$appPageSubtitle = 'Mantenha seus dados de contato atualizados.';
+require __DIR__ . '/../includes/app_navigation.php';
+?>
 
 <main class="max-w-md mx-auto p-6">
   <div class="bg-white rounded-xl shadow p-6 space-y-4">
@@ -153,7 +157,7 @@ if (!$profissional) {
       <div class="flex items-center gap-4">
         <div class="w-16 h-16 rounded-full bg-gray-100 overflow-hidden flex items-center justify-center border">
           <?php if (!empty($profissional['foto_url'])): ?>
-            <img src="/<?= htmlspecialchars($profissional['foto_url']) ?>" class="w-full h-full object-cover" alt="Foto do perfil">
+            <img src="<?= htmlspecialchars($fotoUrlExibicao, ENT_QUOTES, 'UTF-8') ?>" class="w-full h-full object-cover" alt="Foto do perfil">
           <?php else: ?>
             <span class="text-xs text-gray-400">Sem foto</span>
           <?php endif; ?>

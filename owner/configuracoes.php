@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/theme.php';
 exigirOwner();
 
 $pdo = getDB();
@@ -207,34 +208,24 @@ $diasSemana = [1 => 'Domingo', 2 => 'Segunda-feira', 3 => 'Terça-feira', 4 => '
 <title>Configurações</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
+<style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-owner min-h-screen bg-gray-50 text-gray-800">
-<header class="border-b bg-white">
-  <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
-    <div><p class="text-xs font-semibold uppercase tracking-wide text-purple-600">Clouddi ERP</p><h1 class="text-lg font-bold">Configurações do estabelecimento</h1></div>
-    <div class="flex items-center gap-4 text-sm">
-      <a href="/owner/dashboard.php" class="text-purple-700 hover:underline">Painel</a>
-      <span class="text-gray-500"><?= h((string) ($_SESSION['nome'] ?? '')) ?></span>
-      <a href="/includes/logout.php" class="text-red-600 hover:underline">Sair</a>
-    </div>
-  </div>
-  <nav class="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 pb-3 text-sm sm:px-6">
-    <a class="whitespace-nowrap rounded-lg px-3 py-2 text-gray-600 hover:bg-purple-50" href="/owner/agenda.php">Agenda</a>
-    <a class="whitespace-nowrap rounded-lg px-3 py-2 text-gray-600 hover:bg-purple-50" href="/owner/financeiro.php">Financeiro</a>
-    <a class="whitespace-nowrap rounded-lg bg-purple-100 px-3 py-2 font-medium text-purple-800" href="/owner/configuracoes.php">Configurações</a>
-    <a class="whitespace-nowrap rounded-lg px-3 py-2 text-gray-600 hover:bg-purple-50" href="/owner/servicos.php">Serviços</a>
-    <a class="whitespace-nowrap rounded-lg px-3 py-2 text-gray-600 hover:bg-purple-50" href="/owner/profissionais.php">Profissionais</a>
-  </nav>
-</header>
+<?php
+$appCurrentPage = 'configuracoes';
+$appPageTitle = 'Configurações';
+$appPageSubtitle = 'Ajuste os dados, horários e preferências do estabelecimento.';
+require __DIR__ . '/../includes/app_navigation.php';
+?>
 
 <main class="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
   <?php if ($erro !== ''): ?><p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><?= h($erro) ?></p><?php endif; ?>
   <?php if ($sucesso !== ''): ?><p role="status" class="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700"><?= h($sucesso) ?></p><?php endif; ?>
 
-  <section class="rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
+  <section class="app-settings-overview rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
     <h2 class="mb-1 text-base font-semibold">Personalize seu estabelecimento</h2>
     <p class="mb-5 text-sm text-gray-500">Acesse os principais ajustes do sistema.</p>
-    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+    <div class="app-settings-links grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       <a href="#estabelecimento" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Informações do Estabelecimento</span><span class="mt-1 block text-sm text-gray-700">Configure nome, endereço e contato do estabelecimento <b class="float-right text-purple-600">›</b></span></a>
       <a href="#agendamento" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Agendamento</span><span class="mt-1 block text-sm text-gray-700">Configure as regras e os horários de atendimento <b class="float-right text-purple-600">›</b></span></a>
       <a href="#notificacoes" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Notificações</span><span class="mt-1 block text-sm text-gray-700">Defina os contatos de e-mail e WhatsApp <b class="float-right text-purple-600">›</b></span></a>
@@ -302,7 +293,7 @@ $diasSemana = [1 => 'Domingo', 2 => 'Segunda-feira', 3 => 'Terça-feira', 4 => '
     <h2 class="mb-4 text-base font-semibold">Customizações</h2>
     <form method="post" class="flex flex-wrap items-end gap-4">
       <input type="hidden" name="csrf_token" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="acao" value="personalizacao">
-      <label class="text-sm">Cor de destaque<input type="color" name="cor_primaria" value="<?= h($config['cor_primaria'] ?: '#7c3aed') ?>" class="mt-1 block h-10 w-20 rounded border p-1"></label>
+      <label class="text-sm">Cor de destaque<input type="color" name="cor_primaria" value="<?= h($config['cor_primaria'] ?: '#4f46e5') ?>" class="mt-1 block h-10 w-20 rounded border p-1"></label>
       <button class="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700">Salvar personalização</button>
     </form>
   </section>

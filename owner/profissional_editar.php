@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/theme.php';
 exigirOwner();
 
 $pdo = getDB();
@@ -212,14 +213,15 @@ $servicos = $stmt->fetchAll();
 <title>Editar profissional</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
+<style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-owner min-h-screen bg-gray-50 text-gray-800">
-<header class="border-b bg-white px-4 py-4 sm:px-6">
-  <div class="mx-auto flex max-w-6xl items-center justify-between gap-3">
-    <h1 class="text-lg font-bold">Editar profissional</h1>
-    <a href="/owner/profissionais.php" class="text-sm text-purple-700 hover:underline">Voltar à equipe</a>
-  </div>
-</header>
+<?php
+$appCurrentPage = 'equipe';
+$appPageTitle = 'Editar profissional';
+$appPageSubtitle = 'Atualize os dados e as permissões deste perfil.';
+require __DIR__ . '/../includes/app_navigation.php';
+?>
 <main class="mx-auto max-w-6xl space-y-5 p-4 sm:p-6">
   <?php if ($erro): ?><p role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700"><?= h($erro) ?></p><?php endif; ?>
   <?php if ($sucesso): ?><p role="status" class="rounded-lg bg-green-50 p-3 text-sm text-green-700"><?= h($sucesso) ?></p><?php endif; ?>

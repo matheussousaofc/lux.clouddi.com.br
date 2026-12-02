@@ -8,4 +8,5 @@ Options -Indexes
     RewriteEngine On
     RewriteRule (^|/)\. - [F,L]
     RewriteRule ^database/ - [F,L]
+    RewriteRule ^uploads/.*\.(?:php[0-9]*|phtml|phar|pht|shtml)(?:/.*)?$ - [F,NC,L]
 </IfModule>

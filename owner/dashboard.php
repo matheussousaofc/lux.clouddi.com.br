@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/theme.php';
 
 iniciarSessao();
 $tipoUsuario = (string) ($_SESSION['tipo'] ?? '');
@@ -123,6 +124,25 @@ for ($indice = 0; $indice < 6; $indice++) {
 $financeiroAtual = $financeiroPorMes[$mesAtual->format('Y-m')] ?? ['entradas' => 0.0, 'saidas' => 0.0];
 $saldoMes = $financeiroAtual['entradas'] - $financeiroAtual['saidas'];
 $stmt = $pdo->prepare('
+    SELECT COUNT(*),
+           COALESCE(SUM(r.saldo_inicial + COALESCE(t.entradas, 0) - COALESCE(t.saidas, 0)), 0)
+    FROM cash_registers r
+    LEFT JOIN (
+        SELECT t.cash_register_id,
+               SUM(CASE WHEN t.tipo = "entrada" THEN t.valor ELSE 0 END) AS entradas,
+               SUM(CASE WHEN t.tipo = "saida" THEN t.valor ELSE 0 END) AS saidas
+        FROM cash_transactions t
+        JOIN cash_registers caixa ON caixa.id = t.cash_register_id
+        WHERE caixa.company_id = ? AND caixa.status = "aberto"
+        GROUP BY t.cash_register_id
+    ) t ON t.cash_register_id = r.id
+    WHERE r.company_id = ? AND r.status = "aberto"
+');
+$stmt->execute([$companyId, $companyId]);
+[$caixasAbertos, $saldoCaixasAbertos] = $stmt->fetch(PDO::FETCH_NUM);
+$caixasAbertos = (int) $caixasAbertos;
+$saldoCaixasAbertos = (float) $saldoCaixasAbertos;
+$stmt = $pdo->prepare('
     SELECT COUNT(*) FROM information_schema.tables
     WHERE table_schema = DATABASE() AND table_name IN (?, ?)
 ');
@@ -168,6 +188,21 @@ $stmt = $pdo->prepare("
 ");
 $stmt->execute([$companyId]);
 $proximosAgendamentos = $stmt->fetchAll();
+$stmt = $pdo->prepare("
+    SELECT a.id, a.data_hora_inicio, a.status, c.nome_completo AS cliente_nome,
+           $servicoSelect AS servico_nome, p.nome AS profissional_nome
+    FROM agendamentos a
+    JOIN clientes c ON c.id = a.cliente_id AND c.company_id = a.company_id
+    JOIN servicos s ON s.id = a.servico_id AND s.company_id = a.company_id
+    JOIN profissionais p ON p.id = a.profissional_id AND p.company_id = a.company_id
+    WHERE a.company_id = ? AND a.status <> 'cancelado'
+      AND a.data_hora_inicio >= DATE_SUB(NOW(), INTERVAL 14 DAY)
+      AND a.data_hora_inicio < NOW()
+    ORDER BY a.data_hora_inicio DESC
+    LIMIT 6
+");
+$stmt->execute([$companyId]);
+$agendamentosRecentes = $stmt->fetchAll();
 
 function h(string|null $value): string
 {
@@ -211,6 +246,15 @@ $statusLabel = [
     'concluido' => 'Concluído',
     'no_show' => 'Não compareceu',
 ];
+$statusClasse = [
+    'agendado' => 'dashboard-recent-status--scheduled',
+    'concluido' => 'dashboard-recent-status--done',
+    'no_show' => 'dashboard-recent-status--missed',
+];
+$appCurrentPage = 'dashboard';
+$appPageTitle = 'Dashboard';
+$appPageSubtitle = 'Resumo financeiro, clientes e agenda da empresa.';
+$appPageEyebrow = (string) $empresa['nome_fantasia'];
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -225,80 +269,31 @@ $statusLabel = [
   ::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 3px; }
 </style>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
+<style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-owner min-h-screen bg-slate-50 text-slate-800">
-<div class="flex min-h-screen flex-col lg:flex-row">
-  <aside class="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
-    <div class="flex h-16 items-center gap-2 border-b border-slate-200 px-6">
-      <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-sm font-bold text-white">L</div>
-      <span class="truncate text-sm font-semibold text-slate-900">Lux ERP · <?= h($empresa['nome_fantasia']) ?></span>
-    </div>
-    <nav class="flex-1 space-y-1 px-3 py-4">
-      <a href="/owner/dashboard.php" aria-current="page" class="flex items-center rounded-lg bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-700">Dashboard</a>
-      <a href="/owner/agenda.php" class="flex items-center rounded-lg px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">Agenda</a>
-      <?php if ($ehOwner): ?>
-        <a href="/owner/financeiro.php" class="flex items-center rounded-lg px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">Financeiro</a>
-        <a href="/owner/servicos.php" class="flex items-center rounded-lg px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">Serviços</a>
-        <a href="/owner/profissionais.php" class="flex items-center rounded-lg px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">Profissionais</a>
-        <a href="/owner/configuracoes.php" class="flex items-center rounded-lg px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">Configurações da empresa</a>
-      <?php else: ?>
-        <a href="/profissional/perfil.php" class="flex items-center rounded-lg px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-slate-900">Meu perfil</a>
-      <?php endif; ?>
-    </nav>
-    <div class="border-t border-slate-200 p-3">
-      <div class="flex items-center gap-3 px-3 py-2">
-        <div class="flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 text-xs font-semibold text-slate-600"><?= h(function_exists('mb_substr') ? mb_substr($nomeUsuario, 0, 1) : substr($nomeUsuario, 0, 1)) ?></div>
-        <div class="min-w-0 flex-1">
-          <p class="truncate text-sm font-medium text-slate-800"><?= h($nomeUsuario) ?></p>
-          <p class="text-xs text-slate-400"><?= $ehOwner ? 'Empresário' : 'Profissional' ?></p>
-        </div>
-      </div>
-      <a href="/includes/logout.php" class="mt-1 flex items-center rounded-lg px-3 py-2 text-sm font-medium text-red-600 transition hover:bg-red-50">Sair</a>
-    </div>
-  </aside>
-
-  <div class="min-w-0 flex-1">
-    <header class="border-b border-slate-200 bg-white px-4 py-4 sm:px-6 lg:h-16 lg:px-8">
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wide text-indigo-600"><?= h($empresa['nome_fantasia']) ?></p>
-          <h1 class="text-lg font-semibold text-slate-900">Dashboard</h1>
-        </div>
-        <div class="flex items-center gap-3 text-sm">
-          <span class="text-slate-500">Olá, <?= h($nomeUsuario) ?></span>
-          <a href="/includes/logout.php" class="font-medium text-red-600 hover:underline">Sair</a>
-        </div>
-      </div>
-      <nav class="mt-3 flex gap-2 overflow-x-auto text-sm lg:hidden" aria-label="Navegação principal">
-        <a href="/owner/dashboard.php" class="whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-2 font-medium text-indigo-700">Dashboard</a>
-        <a href="/owner/agenda.php" class="whitespace-nowrap rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50">Agenda</a>
-        <?php if ($ehOwner): ?>
-          <a href="/owner/financeiro.php" class="whitespace-nowrap rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50">Financeiro</a>
-          <a href="/owner/servicos.php" class="whitespace-nowrap rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50">Serviços</a>
-          <a href="/owner/profissionais.php" class="whitespace-nowrap rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50">Equipe</a>
-          <a href="/owner/configuracoes.php" class="whitespace-nowrap rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50">Configurações</a>
-        <?php else: ?>
-          <a href="/profissional/perfil.php" class="whitespace-nowrap rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50">Meu perfil</a>
-        <?php endif; ?>
-      </nav>
-    </header>
-
-    <main class="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Indicadores principais">
+<?php require __DIR__ . '/../includes/app_navigation.php'; ?>
+<main class="app-dashboard mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
+      <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Indicadores principais">
         <article class="rounded-xl border border-slate-200 bg-white p-5">
           <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Entradas de caixa · mês</p>
           <p class="mt-2 text-2xl font-semibold text-emerald-700"><?= moeda($financeiroAtual['entradas']) ?></p>
-          <p class="mt-1 text-xs text-slate-400">Movimentações financeiras lançadas</p>
+          <p class="mt-1 text-xs text-slate-400">Inclui recebimentos de comandas vinculados ao caixa</p>
         </article>
         <article class="rounded-xl border border-slate-200 bg-white p-5">
           <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Saídas de caixa · mês</p>
           <p class="mt-2 text-2xl font-semibold text-amber-700"><?= moeda($financeiroAtual['saidas']) ?></p>
-          <p class="mt-1 text-xs text-slate-400">Movimentações financeiras lançadas</p>
+          <p class="mt-1 text-xs text-slate-400">Movimentações registradas neste mês</p>
         </article>
         <article class="rounded-xl border border-slate-200 bg-white p-5">
           <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Saldo líquido registrado</p>
           <p class="mt-2 text-2xl font-semibold <?= $saldoMes >= 0 ? 'text-slate-900' : 'text-red-700' ?>"><?= moeda($saldoMes) ?></p>
           <p class="mt-1 text-xs text-slate-400">Entradas menos saídas neste mês</p>
+        </article>
+        <article class="rounded-xl border border-slate-200 bg-white p-5">
+          <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Saldo dos caixas abertos</p>
+          <p class="mt-2 text-2xl font-semibold <?= $caixasAbertos > 0 && $saldoCaixasAbertos < 0 ? 'text-red-700' : 'text-slate-900' ?>"><?= $caixasAbertos > 0 ? moeda($saldoCaixasAbertos) : 'Caixa fechado' ?></p>
+          <p class="mt-1 text-xs text-slate-400"><?= $caixasAbertos > 0 ? 'Saldo inicial + lançamentos registrados' : 'Abra um caixa no Financeiro para acompanhar' ?></p>
         </article>
         <article class="rounded-xl border border-slate-200 bg-white p-5">
           <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Clientes cadastrados</p>
@@ -402,9 +397,10 @@ $statusLabel = [
           <dl class="mt-5 space-y-4">
             <div class="flex items-center justify-between"><dt class="text-sm text-slate-600">Serviços ativos</dt><dd class="font-semibold text-slate-900"><?= $totalServicosAtivos ?></dd></div>
             <div class="flex items-center justify-between"><dt class="text-sm text-slate-600">Profissionais ativos</dt><dd class="font-semibold text-slate-900"><?= $totalProfissionaisAtivos ?></dd></div>
-            <div class="flex items-center justify-between gap-3"><dt class="text-sm text-slate-600">Recebimentos de comandas · mês</dt><dd class="text-right font-semibold text-slate-900"><?= $recebimentosComandasMes === null ? 'Não disponível' : h(moeda($recebimentosComandasMes)) ?></dd></div>
+            <div class="flex items-center justify-between gap-3"><dt class="text-sm text-slate-600">Pagamentos de comandas · mês</dt><dd class="text-right font-semibold text-slate-900"><?= $recebimentosComandasMes === null ? 'Não disponível' : h(moeda($recebimentosComandasMes)) ?></dd></div>
             <div class="flex items-center justify-between"><dt class="text-sm text-slate-600">Plano cadastrado</dt><dd class="max-w-[55%] truncate font-semibold text-slate-900"><?= h($empresa['plano'] ?: 'Não definido') ?></dd></div>
           </dl>
+          <p class="mt-3 text-xs text-slate-400">Pagamentos novos vinculados ao caixa já compõem as entradas. Registros históricos sem vínculo permanecem separados.</p>
           <?php if ($ehOwner): ?>
             <div class="mt-5 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
               <a href="/owner/servicos.php" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Gerenciar serviços</a>
@@ -415,8 +411,38 @@ $statusLabel = [
           <?php endif; ?>
         </article>
       </section>
+
+      <section class="overflow-hidden rounded-xl border border-slate-200 bg-white" aria-labelledby="recent-appointments-title">
+        <div class="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div>
+            <h2 id="recent-appointments-title" class="text-sm font-semibold text-slate-900">Atendimentos recentes</h2>
+            <p class="mt-1 text-xs text-slate-400">Agendamentos realizados nos últimos 14 dias</p>
+          </div>
+          <a href="/owner/agenda.php" class="text-xs font-medium text-indigo-600 hover:text-indigo-700">Consultar agenda →</a>
+        </div>
+        <?php if (!$agendamentosRecentes): ?>
+          <p class="border-t border-slate-100 px-5 py-8 text-center text-sm text-slate-400">Nenhum atendimento recente encontrado.</p>
+        <?php else: ?>
+          <ul class="dashboard-recent-list" aria-label="Atendimentos recentes">
+            <?php foreach ($agendamentosRecentes as $agendamento):
+                $dataAtendimento = new DateTimeImmutable($agendamento['data_hora_inicio']);
+            ?>
+              <li class="dashboard-recent-item">
+                <time class="dashboard-recent-time" datetime="<?= h($dataAtendimento->format(DateTimeInterface::ATOM)) ?>">
+                  <?= h($dataAtendimento->format('d/m/Y · H:i')) ?>
+                </time>
+                <span class="dashboard-recent-copy">
+                  <strong><?= h($agendamento['cliente_nome']) ?></strong>
+                  <span><?= h($agendamento['servico_nome']) ?> · <?= h($agendamento['profissional_nome']) ?></span>
+                </span>
+                <span class="dashboard-recent-status <?= h($statusClasse[$agendamento['status']] ?? 'dashboard-recent-status--scheduled') ?>">
+                  <?= h($statusLabel[$agendamento['status']] ?? ucfirst($agendamento['status'])) ?>
+                </span>
+              </li>
+            <?php endforeach; ?>
+          </ul>
+        <?php endif; ?>
+      </section>
     </main>
-  </div>
-</div>
 </body>
 </html>

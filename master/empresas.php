@@ -163,6 +163,9 @@ function badgeStatus(string $status): string
     $classe = $cores[$status] ?? 'bg-slate-50 text-slate-700 ring-1 ring-inset ring-slate-600/20';
     return '<span class="px-2.5 py-0.5 rounded-full text-xs font-medium ' . $classe . '">' . ucfirst(htmlspecialchars($status)) . '</span>';
 }
+$masterCurrentPage = 'empresas';
+$masterPageTitle = 'Empresas clientes';
+$masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -175,40 +178,8 @@ function badgeStatus(string $status): string
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
 <body class="app-theme app-master bg-slate-50 text-slate-800 min-h-screen">
-
-<div class="flex min-h-screen">
-  <aside class="w-64 bg-white border-r border-slate-200 flex flex-col shrink-0">
-    <div class="h-16 flex items-center gap-2 px-6 border-b border-slate-200">
-      <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-sm">L</div>
-      <span class="font-semibold text-slate-900 text-sm">Lux ERP · Master</span>
-    </div>
-    <nav class="flex-1 px-3 py-4 space-y-1">
-      <a href="/master/dashboard.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">Dashboard</a>
-      <a href="/master/empresas.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium bg-indigo-50 text-indigo-700">Empresas</a>
-      <a href="/master/assinaturas.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">Planos e assinaturas</a>
-      <a href="/master/servicos.php" class="flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition">Serviços</a>
-    </nav>
-    <div class="p-3 border-t border-slate-200">
-      <div class="flex items-center gap-3 px-3 py-2">
-        <div class="w-8 h-8 rounded-full bg-slate-200 flex items-center justify-center text-xs font-semibold text-slate-600"><?= htmlspecialchars(function_exists('mb_substr') ? mb_substr($_SESSION['nome'] ?? 'M', 0, 1) : substr($_SESSION['nome'] ?? 'M', 0, 1), ENT_QUOTES, 'UTF-8') ?></div>
-        <div class="flex-1 min-w-0">
-          <p class="text-sm font-medium text-slate-800 truncate"><?= htmlspecialchars($_SESSION['nome'] ?? '') ?></p>
-          <p class="text-xs text-slate-400">Master</p>
-        </div>
-      </div>
-      <a href="/includes/logout.php" class="mt-1 flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-red-600 hover:bg-red-50 transition">Sair</a>
-    </div>
-  </aside>
-
-  <div class="flex-1 min-w-0">
-    <header class="h-16 bg-white border-b border-slate-200 flex items-center px-8">
-      <div>
-        <h1 class="text-base font-semibold text-slate-900">Empresas clientes</h1>
-        <p class="text-xs text-slate-400">Cadastro e gestão de empresas e mensalidades</p>
-      </div>
-    </header>
-
-<main class="p-8 space-y-8 max-w-6xl">
+<?php require __DIR__ . '/../includes/master_navigation.php'; ?>
+<main class="app-master-dashboard mx-auto max-w-7xl space-y-8 p-4 sm:p-6 lg:p-8">
 
   <?php if ($erro): ?>
     <div class="bg-red-100 text-red-700 text-sm p-3 rounded"><?= htmlspecialchars($erro) ?></div>
@@ -349,7 +320,5 @@ function badgeStatus(string $status): string
   </section>
 
 </main>
-  </div>
-</div>
 </body>
 </html>
