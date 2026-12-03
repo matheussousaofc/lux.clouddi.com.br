@@ -36,6 +36,7 @@ CREATE TABLE `agendamentos` (
   `data_hora_inicio` datetime NOT NULL,
   `data_hora_fim` datetime NOT NULL,
   `status` enum('agendado','concluido','cancelado','no_show') NOT NULL DEFAULT 'agendado',
+  `observacoes` text DEFAULT NULL,
   `criado_por_tipo` enum('owner','profissional') NOT NULL DEFAULT 'owner',
   `criado_por_id` int(11) NOT NULL,
   `criado_por_nome` varchar(150) NOT NULL,
@@ -145,7 +146,7 @@ CREATE TABLE `clientes` (
   `company_id` int(11) NOT NULL,
   `whatsapp` varchar(20) NOT NULL,
   `nome_completo` varchar(150) NOT NULL,
-  `data_nascimento` date NOT NULL,
+  `data_nascimento` date DEFAULT NULL,
   `cadastro_completo` tinyint(1) NOT NULL DEFAULT 0,
   `criado_em` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;

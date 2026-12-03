@@ -357,6 +357,136 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'bloquea
     responderJson(['ok' => true]);
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'cancelar') {
+    header('Content-Type: application/json; charset=utf-8');
+    if (!validarTokenCsrf()) {
+        responderJson(['ok' => false, 'erro' => 'Sessão expirada. Atualize a página e tente novamente.'], 403);
+    }
+
+    $idPostado = $_POST['id'] ?? null;
+    $id = is_scalar($idPostado) ? filter_var((string) $idPostado, FILTER_VALIDATE_INT) : false;
+    $motivoPostado = $_POST['motivo'] ?? null;
+    if ($id === false || $id < 1 || !is_string($motivoPostado)) {
+        responderJson(['ok' => false, 'erro' => 'Informe um agendamento e um motivo válidos.'], 400);
+    }
+    $motivo = trim($motivoPostado);
+    $comprimentoMotivo = strlen($motivo) <= 4000 ? preg_match_all('/./us', $motivo) : false;
+    if ($motivo === '' || $comprimentoMotivo === false || $comprimentoMotivo > 1000) {
+        responderJson(['ok' => false, 'erro' => 'O motivo do cancelamento é obrigatório e deve ter até 1.000 caracteres.'], 400);
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare('
+            SELECT id, profissional_id, status
+            FROM agendamentos
+            WHERE id = ? AND company_id = ?
+            FOR UPDATE
+        ');
+        $stmt->execute([$id, $companyId]);
+        $agendamento = $stmt->fetch();
+        if (!$agendamento) {
+            $pdo->rollBack();
+            responderJson(['ok' => false, 'erro' => 'Agendamento não encontrado.'], 404);
+        }
+        if ($tipoUsuario === 'profissional'
+            && !$podeGerenciarTudo
+            && (int) $agendamento['profissional_id'] !== $meuProfissionalId) {
+            $pdo->rollBack();
+            responderJson(['ok' => false, 'erro' => 'Você não tem permissão para cancelar este agendamento.'], 403);
+        }
+        if ($agendamento['status'] !== 'agendado') {
+            $pdo->rollBack();
+            responderJson(['ok' => false, 'erro' => 'Somente agendamentos ativos podem ser cancelados.'], 409);
+        }
+
+        $observacaoCancelamento = 'Motivo do cancelamento: ' . $motivo;
+        $stmt = $pdo->prepare('
+            UPDATE agendamentos
+            SET status = "cancelado",
+                observacoes = CASE
+                    WHEN observacoes IS NULL OR TRIM(observacoes) = "" THEN ?
+                    ELSE CONCAT(observacoes, CHAR(10), CHAR(10), ?)
+                END,
+                atualizado_por_tipo = ?, atualizado_por_id = ?, atualizado_por_nome = ?, atualizado_em = NOW()
+            WHERE id = ? AND company_id = ? AND status = "agendado"
+        ');
+        $stmt->execute([
+            $observacaoCancelamento, $observacaoCancelamento,
+            $tipoUsuario, $usuarioId, $usuarioNome, $id, $companyId,
+        ]);
+        if ($stmt->rowCount() !== 1) {
+            $pdo->rollBack();
+            responderJson(['ok' => false, 'erro' => 'O agendamento mudou de estado. Atualize a agenda e tente novamente.'], 409);
+        }
+        $pdo->commit();
+        responderJson(['ok' => true, 'mensagem' => 'Agendamento cancelado.']);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('Erro ao cancelar agendamento: ' . $e->getMessage());
+        responderJson(['ok' => false, 'erro' => 'Não foi possível cancelar o agendamento.'], 500);
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'excluir') {
+    header('Content-Type: application/json; charset=utf-8');
+    if (!validarTokenCsrf()) {
+        responderJson(['ok' => false, 'erro' => 'Sessão expirada. Atualize a página e tente novamente.'], 403);
+    }
+
+    $idPostado = $_POST['id'] ?? null;
+    $id = is_scalar($idPostado) ? filter_var((string) $idPostado, FILTER_VALIDATE_INT) : false;
+    if ($id === false || $id < 1) {
+        responderJson(['ok' => false, 'erro' => 'Agendamento inválido.'], 400);
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare('
+            SELECT id, profissional_id
+            FROM agendamentos
+            WHERE id = ? AND company_id = ?
+            FOR UPDATE
+        ');
+        $stmt->execute([$id, $companyId]);
+        $agendamento = $stmt->fetch();
+        if (!$agendamento) {
+            $pdo->rollBack();
+            responderJson(['ok' => false, 'erro' => 'Agendamento não encontrado.'], 404);
+        }
+        if ($tipoUsuario === 'profissional'
+            && !$podeGerenciarTudo
+            && (int) $agendamento['profissional_id'] !== $meuProfissionalId) {
+            $pdo->rollBack();
+            responderJson(['ok' => false, 'erro' => 'Você não tem permissão para excluir este agendamento.'], 403);
+        }
+
+        $stmt = $pdo->prepare('
+            UPDATE comanda_itens ci
+            JOIN comandas c ON c.id = ci.comanda_id
+            SET ci.agendamento_id = NULL
+            WHERE ci.agendamento_id = ? AND c.company_id = ?
+        ');
+        $stmt->execute([$id, $companyId]);
+        $stmt = $pdo->prepare('DELETE FROM agendamentos WHERE id = ? AND company_id = ?');
+        $stmt->execute([$id, $companyId]);
+        if ($stmt->rowCount() !== 1) {
+            $pdo->rollBack();
+            responderJson(['ok' => false, 'erro' => 'O agendamento não pôde ser excluído. Atualize a agenda e tente novamente.'], 409);
+        }
+        $pdo->commit();
+        responderJson(['ok' => true, 'mensagem' => 'Agendamento excluído.']);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('Erro ao excluir agendamento: ' . $e->getMessage());
+        responderJson(['ok' => false, 'erro' => 'Não foi possível excluir o agendamento.'], 500);
+    }
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar') {
     header('Content-Type: application/json; charset=utf-8');
     if (!validarTokenCsrf()) {
@@ -393,6 +523,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
     $repetirAte = trim((string) ($_POST['repetir_ate'] ?? ''));
     $encaixeForcado = isset($_POST['encaixe_forcado']) && $_POST['encaixe_forcado'] === '1';
     $whatsapp = preg_replace('/\D+/', '', $whatsapp);
+    $nascimentoValido = $nascimento === ''
+        || (dataIsoValida($nascimento) && $nascimento <= date('Y-m-d'));
 
     if ($tipoUsuario === 'profissional' && !$podeGerenciarTudo && $profissionalId !== $meuProfissionalId) {
         responderJson(['ok' => false, 'erro' => 'Você não tem permissão para gerenciar a agenda de outro profissional.'], 403);
@@ -407,7 +539,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
         || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaInicio)
         || $nomeCliente === '' || strlen($nomeCliente) > 150
         || strlen($whatsapp) < 8 || strlen($whatsapp) > 20
-        || !dataIsoValida($nascimento) || $nascimento > date('Y-m-d')
+        || !$nascimentoValido
     ) {
         responderJson(['ok' => false, 'erro' => 'Revise os dados do agendamento e do cliente.'], 400);
     }
@@ -531,7 +663,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
                 INSERT INTO clientes (company_id, whatsapp, nome_completo, data_nascimento, cadastro_completo)
                 VALUES (?, ?, ?, ?, 1)
             ');
-            $stmtCliente->execute([$companyId, $whatsapp, $nomeCliente, $nascimento]);
+            $stmtCliente->execute([$companyId, $whatsapp, $nomeCliente, $nascimento !== '' ? $nascimento : null]);
             $clienteId = (int) $pdo->lastInsertId();
         }
 
@@ -672,65 +804,157 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
 </head>
 <body class="app-theme app-owner bg-gray-50 min-h-screen">
 <?php require __DIR__ . '/../includes/app_navigation.php'; ?>
-<main class="app-agenda-layout mx-auto flex max-w-[1600px] flex-col gap-4 p-3 sm:p-5 lg:flex-row">
-  <aside class="app-agenda-sidebar w-full shrink-0 space-y-4 lg:w-64">
-    <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <div class="mb-3 flex items-center justify-between">
-        <h2 class="text-sm font-semibold text-gray-800">Calendário</h2>
-        <div class="flex gap-1">
-          <button id="mesAnterior" type="button" class="rounded px-2 py-1 text-gray-600 hover:bg-gray-100" aria-label="Mês anterior">‹</button>
-          <button id="mesProximo" type="button" class="rounded px-2 py-1 text-gray-600 hover:bg-gray-100" aria-label="Próximo mês">›</button>
-        </div>
+<main class="app-agenda-layout mx-auto flex max-w-[1600px] flex-col gap-4 p-3 sm:p-5">
+  <section class="app-agenda-content min-w-0 space-y-4">
+    <header class="agenda-page-header">
+      <h2>Agenda</h2>
+      <div class="agenda-view-switch" role="group" aria-label="Visualização da agenda">
+        <button type="button" data-view="day" class="modoAgenda" aria-pressed="true">Dia</button>
+        <button type="button" data-view="week" class="modoAgenda" aria-pressed="false">Semana</button>
+        <button type="button" data-view="month" class="modoAgenda" aria-pressed="false">Mês</button>
       </div>
-      <div id="miniCalendario"></div>
-    </section>
-    <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <h2 class="mb-3 text-sm font-semibold text-gray-800">Profissionais</h2>
-      <label class="mb-3 block"><span class="sr-only">Buscar profissional</span><input id="buscaProfissional" type="search" placeholder="Buscar profissional" class="w-full rounded-lg border px-3 py-2 text-sm"></label>
-      <div id="filtrosProfissionais" class="max-h-64 space-y-2 overflow-y-auto text-sm text-gray-700">
-        <p class="text-xs text-gray-400">Carregando equipe...</p>
+      <div class="agenda-page-actions">
+        <button id="toggleLegenda" class="agenda-icon-button" type="button" aria-expanded="false" aria-controls="legendaAgenda" aria-label="Mostrar legenda" title="Mostrar legenda">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5m0-8h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <button id="abrirConfiguracaoAgenda" class="agenda-icon-button" type="button" aria-label="Configurações de visualização da agenda" title="Configurações de visualização">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="9" cy="6" r="2" fill="white" stroke="currentColor" stroke-width="1.7"/><circle cx="15" cy="12" r="2" fill="white" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="18" r="2" fill="white" stroke="currentColor" stroke-width="1.7"/></svg>
+        </button>
       </div>
-    </section>
-    <section class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <h2 class="mb-3 text-sm font-semibold text-gray-800">Horário de funcionamento</h2>
-      <div id="horariosConteudo"><p class="text-sm text-gray-500">Carregando horários...</p></div>
-    </section>
-  </aside>
+    </header>
 
-  <section class="app-agenda-content min-w-0 flex-1 space-y-4">
-    <div class="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-4">
-      <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="dataAnterior" type="button" class="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50" aria-label="Período anterior">‹</button>
-          <button id="hoje" type="button" class="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50">Hoje</button>
-          <button id="dataProxima" type="button" class="rounded-lg border px-3 py-2 text-sm hover:bg-gray-50" aria-label="Próximo período">›</button>
-          <input type="date" id="filtroData" class="rounded-lg border px-3 py-2 text-sm">
-          <h2 id="tituloPeriodo" class="ml-1 text-sm font-semibold text-gray-900 sm:text-base"></h2>
+    <section id="legendaAgenda" class="agenda-legend-panel hidden" aria-labelledby="tituloLegenda">
+      <div class="agenda-legend-heading">
+        <span class="ag-icon-tile" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v5m0-8h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </span>
+        <h2 id="tituloLegenda">Legenda</h2>
+      </div>
+      <div class="agenda-legend-content">
+        <div>
+          <h3>Cores da agenda</h3>
+          <div class="agenda-legend-list">
+            <span><i class="agenda-legend-swatch agenda-legend-swatch--scheduled"></i>Agendado</span>
+            <span><i class="agenda-legend-swatch agenda-legend-swatch--done"></i>Concluído</span>
+            <span><i class="agenda-legend-swatch agenda-legend-swatch--absent"></i>Ausente</span>
+            <span><i class="agenda-legend-swatch agenda-legend-swatch--cancelled"></i>Cancelado</span>
+            <span><i class="agenda-legend-swatch agenda-legend-swatch--blocked"></i>Bloqueado</span>
+          </div>
         </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="bloquearHorario" type="button" class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50">Bloquear horário</button>
+        <div>
+          <h3>Ícones da agenda</h3>
+          <div class="agenda-legend-list">
+            <span><i class="agenda-legend-tag">ENCAIXE</i>Agendamento com encaixe autorizado</span>
+            <span><i class="agenda-legend-lock" aria-hidden="true">▣</i>Horário bloqueado</span>
+          </div>
+        </div>
+      </div>
+      <div class="agenda-hours">
+        <h3>Horário de funcionamento</h3>
+        <div id="horariosConteudo"><p class="text-sm text-gray-500">Carregando horários...</p></div>
+      </div>
+    </section>
+
+    <section class="agenda-calendar-card" aria-label="Calendário de atendimentos">
+      <div class="agenda-toolbar">
+        <div class="agenda-toolbar-actions">
+          <button onclick="abrirModalNovo('09:00')" type="button" class="agenda-primary-button">
+            <span aria-hidden="true">+</span> Novo agendamento
+          </button>
+          <button id="bloquearHorario" type="button" class="agenda-danger-button">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 1 1 8 0v3" stroke="currentColor" stroke-width="1.7"/></svg>
+            Bloquear horário
+          </button>
           <?php if ($tipoUsuario === 'owner'): ?>
-            <a href="/owner/servicos.php" class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50">Serviços</a>
-            <a href="/owner/financeiro.php" class="rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50">Comandas</a>
+            <a href="/owner/servicos.php" class="agenda-secondary-link">Serviços</a>
+            <a href="/owner/financeiro.php" class="agenda-secondary-link">Comandas</a>
           <?php endif; ?>
-          <button onclick="abrirModalNovo('09:00')" type="button" class="rounded-lg bg-purple-600 px-3 py-2 text-sm font-medium text-white hover:bg-purple-700">+ Novo agendamento</button>
+        </div>
+        <div class="agenda-toolbar-tools">
+          <button id="atualizarAgenda" class="agenda-icon-button" type="button" aria-label="Atualizar agenda" title="Atualizar agenda">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.6 9a7 7 0 0 1 11.6-2L20 12M4 12l2.8 5a7 7 0 0 0 11.6-2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="agenda-professional-filter">
+            <button id="toggleProfissionais" class="agenda-professional-toggle" type="button" aria-expanded="false" aria-controls="painelProfissionais">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3.5" stroke="currentColor" stroke-width="1.6"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0m3-11a3 3 0 0 1 0 6m1 1a4.5 4.5 0 0 1 2 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              Mostrar profissionais <span id="contadorProfissionais" class="agenda-filter-count">0</span>
+              <svg class="agenda-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div id="painelProfissionais" class="agenda-professional-panel" hidden>
+              <label class="agenda-professional-search">
+                <span class="sr-only">Buscar profissional</span>
+                <input id="buscaProfissional" type="search" placeholder="Buscar profissional">
+              </label>
+              <div id="filtrosProfissionais" class="agenda-professional-options">
+                <p class="text-xs text-gray-400">Carregando equipe...</p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      <div class="mt-3 flex flex-col gap-3 border-t pt-3 sm:flex-row sm:items-center sm:justify-between">
-        <label class="w-full sm:max-w-sm"><span class="sr-only">Buscar cliente, serviço ou telefone</span><input id="buscaAgenda" type="search" placeholder="Buscar cliente, serviço ou telefone..." class="w-full rounded-lg border px-3 py-2 text-sm"></label>
-        <div class="inline-flex w-fit rounded-lg bg-gray-100 p-1" role="group" aria-label="Visualização da agenda">
-          <button type="button" data-view="day" class="modoAgenda rounded-md bg-purple-600 px-3 py-1.5 text-sm font-medium text-white">Dia</button>
-          <button type="button" data-view="week" class="modoAgenda rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-white">Semana</button>
-          <button type="button" data-view="month" class="modoAgenda rounded-md px-3 py-1.5 text-sm text-gray-600 hover:bg-white">Mês</button>
-        </div>
-      </div>
-    </div>
 
-    <div id="gradeHorarios" class="app-agenda-grid min-h-96 overflow-x-auto overflow-y-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-      <p class="p-6 text-sm text-gray-400">Carregando agenda...</p>
-    </div>
+      <div class="agenda-date-toolbar">
+        <div class="agenda-date-current">
+          <span class="agenda-date-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="16" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M16 3v4M8 3v4M4 10h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          </span>
+          <div>
+            <h2 id="tituloPeriodo" class="agenda-date-title"></h2>
+            <label class="agenda-date-picker">
+              <span class="sr-only">Escolher data da agenda</span>
+              <input type="date" id="filtroData">
+            </label>
+          </div>
+        </div>
+        <div class="agenda-period-navigation" aria-label="Navegar pelo período">
+          <button id="hoje" type="button" class="agenda-today-button">Hoje</button>
+          <button id="dataAnterior" type="button" class="agenda-icon-button" aria-label="Período anterior">‹</button>
+          <span id="labelModoPeriodo">Dia</span>
+          <button id="dataProxima" type="button" class="agenda-icon-button" aria-label="Próximo período">›</button>
+        </div>
+      </div>
+
+      <div class="agenda-date-strip-heading">
+        <span id="mesReferencia"></span>
+        <div class="agenda-month-navigation">
+          <button id="mesAnterior" type="button" aria-label="Mês anterior">‹</button>
+          <button id="mesProximo" type="button" aria-label="Próximo mês">›</button>
+        </div>
+      </div>
+      <div id="miniCalendario" class="agenda-date-strip" role="group" aria-label="Dias do mês"></div>
+
+      <div class="agenda-search-row">
+        <label class="agenda-appointment-search">
+          <span class="sr-only">Buscar cliente, serviço ou telefone</span>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <input id="buscaAgenda" type="search" placeholder="Buscar cliente, serviço ou telefone...">
+        </label>
+      </div>
+
+      <div id="gradeHorarios" class="app-agenda-grid">
+        <p class="p-6 text-sm text-gray-400">Carregando agenda...</p>
+      </div>
+    </section>
   </section>
 </main>
+
+<div id="modalConfiguracaoAgenda" class="agenda-modal-overlay hidden" aria-hidden="true">
+  <form id="formConfiguracaoAgenda" class="agenda-settings-modal" role="dialog" aria-modal="true" aria-labelledby="tituloConfiguracaoAgenda">
+    <div class="agenda-modal-heading">
+      <h2 id="tituloConfiguracaoAgenda">Configurações de visualização da agenda</h2>
+      <button id="fecharConfiguracaoAgenda" type="button" class="agenda-modal-close" aria-label="Fechar configurações">×</button>
+    </div>
+    <label for="duracaoSlotAgenda">Duração do slot:</label>
+    <select id="duracaoSlotAgenda" name="duracao_slot">
+      <?php foreach ([5, 10, 15, 20, 30, 60] as $minutos): ?>
+        <option value="<?= $minutos ?>"><?= $minutos ?> minutos</option>
+      <?php endforeach; ?>
+    </select>
+    <p class="agenda-settings-help">Preferência visual salva neste dispositivo e para este perfil; não altera as configurações gerais da empresa.</p>
+    <p id="erroConfiguracaoAgenda" class="agenda-settings-error" role="alert" hidden></p>
+    <button type="submit" class="agenda-primary-button agenda-settings-save">Salvar</button>
+  </form>
+</div>
 
 <div id="modalBloqueio" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
   <form id="formBloqueio" class="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-xl">
@@ -788,12 +1012,16 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
       </div>
       <div>
         <label class="block text-xs font-medium text-gray-600 mb-1">WhatsApp do cliente *</label>
-        <input type="tel" id="campoClienteWhatsapp" maxlength="20" class="w-full border rounded px-3 py-2 text-sm" required>
+        <input type="tel" id="campoClienteWhatsapp" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="(11) 99999-9999" class="w-full border rounded px-3 py-2 text-sm" required>
       </div>
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1">Data de nascimento *</label>
-        <input type="date" id="campoClienteNascimento" class="w-full border rounded px-3 py-2 text-sm" required>
+        <label class="block text-xs font-medium text-gray-600 mb-1">Data de nascimento (opcional)</label>
+        <input type="date" id="campoClienteNascimento" class="w-full border rounded px-3 py-2 text-sm">
       </div>
+      <section id="observacaoAgendamento" class="hidden rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-slate-700" aria-live="polite">
+        <h3 class="font-semibold">Observações do agendamento</h3>
+        <p id="textoObservacaoAgendamento" class="mt-1 whitespace-pre-wrap break-words"></p>
+      </section>
       <div id="recorrenciaCampos" class="grid grid-cols-2 gap-3">
         <label class="text-xs font-medium text-gray-600">Repetir
           <select id="campoRecorrencia" class="mt-1 w-full rounded border px-3 py-2 text-sm">
@@ -815,9 +1043,21 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
 
       <p id="modalErro" class="text-sm text-red-600 hidden"></p>
 
-      <div class="flex justify-end gap-2 pt-2">
-        <button onclick="fecharModal()" class="px-4 py-2 text-sm text-gray-600 hover:underline">Cancelar</button>
-        <button onclick="irParaConfirmacao()" class="px-4 py-2 text-sm bg-purple-600 text-white rounded hover:bg-purple-700">Continuar</button>
+      <section id="areaCancelamentoAgendamento" class="hidden space-y-2 rounded-lg border border-red-200 bg-red-50 p-3">
+        <label for="motivoCancelamentoAgendamento" class="block text-xs font-semibold text-red-800">Motivo do cancelamento *</label>
+        <textarea id="motivoCancelamentoAgendamento" rows="3" maxlength="1000" class="w-full rounded border border-red-200 bg-white px-3 py-2 text-sm" required></textarea>
+        <p id="erroCancelamentoAgendamento" class="hidden text-sm text-red-700" role="alert"></p>
+        <button id="confirmarCancelamentoAgendamento" type="button" class="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700">Confirmar cancelamento</button>
+      </section>
+
+      <p id="erroExclusaoAgendamento" class="hidden text-sm text-red-700" role="alert"></p>
+      <div class="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
+        <button id="excluirAgendamento" type="button" class="hidden w-full rounded-lg border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 sm:w-auto">Excluir agendamento</button>
+        <div class="flex flex-wrap justify-end gap-2">
+          <button type="button" onclick="fecharModal()" class="px-4 py-2 text-sm text-gray-600 hover:underline">Fechar</button>
+          <button id="iniciarCancelamentoAgendamento" type="button" class="hidden rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Cancelar agendamento</button>
+          <button onclick="irParaConfirmacao()" class="px-4 py-2 text-sm bg-purple-600 text-white rounded hover:bg-purple-700">Continuar</button>
+        </div>
       </div>
     </div>
 
@@ -851,6 +1091,9 @@ let bloqueiosAtuais = [];
 let profissionaisSelecionados = new Set();
 let modoAgenda = 'day';
 let intervaloAgenda = 30;
+const intervalosSlot = [5, 10, 15, 20, 30, 60];
+const chavePreferenciaIntervalo = ['agenda-slot', <?= (int) $companyId ?>, <?= json_encode($tipoUsuario) ?>, <?= (int) $usuarioId ?>].join(':');
+let erroLeituraPreferenciaIntervalo = '';
 let podeGerenciarTudo = <?= $podeGerenciarTudo ? 'true' : 'false' ?>;
 let meuProfissionalId = <?= $meuProfissionalId !== null ? (int) $meuProfissionalId : 'null' ?>;
 let agendamentoEmEdicaoId = 0;
@@ -870,6 +1113,46 @@ function escaparHtml(valor) {
   })[caractere]);
 }
 
+function formatarWhatsapp(valor) {
+  const textoOriginal = String(valor ?? '');
+  let digitos = textoOriginal.replace(/\D/g, '');
+  let prefixoPais = '';
+  if (digitos.length >= 12 && digitos.length <= 13 && digitos.startsWith('55')) {
+    prefixoPais = '+55 ';
+    digitos = digitos.slice(2);
+  }
+  if (digitos.length > 11) return textoOriginal;
+  if (digitos.length === 0) return prefixoPais.trim();
+  if (digitos.length < 3) return digitos;
+
+  const ddd = digitos.slice(0, 2);
+  const numero = digitos.slice(2);
+  if (numero.length <= 4) return `${prefixoPais}(${ddd}) ${numero}`;
+  const prefixoNumero = numero.length > 8 ? 5 : 4;
+  return `${prefixoPais}(${ddd}) ${numero.slice(0, prefixoNumero)}-${numero.slice(prefixoNumero)}`;
+}
+
+function atualizarFormatoWhatsapp(event) {
+  const campo = event.currentTarget;
+  const posicaoAtual = campo.selectionStart ?? campo.value.length;
+  const digitosAntes = campo.value.slice(0, posicaoAtual).replace(/\D/g, '').length;
+  campo.value = formatarWhatsapp(campo.value);
+  if (campo.value === '') return;
+
+  let digitosEncontrados = 0;
+  let novaPosicao = digitosAntes === 0 ? 0 : campo.value.length;
+  for (let indice = 0; indice < campo.value.length; indice++) {
+    if (/\d/.test(campo.value[indice])) {
+      digitosEncontrados++;
+      if (digitosEncontrados === digitosAntes) {
+        novaPosicao = indice + 1;
+        break;
+      }
+    }
+  }
+  campo.setSelectionRange(novaPosicao, novaPosicao);
+}
+
 async function carregarOpcoes() {
   const res = await fetch(BASE + '?acao=opcoes');
   const json = await res.json();
@@ -878,6 +1161,12 @@ async function carregarOpcoes() {
   profissionaisDisponiveis = json.profissionais;
   csrfToken = json.csrfToken;
   intervaloAgenda = Number(json.intervaloAgenda) || 30;
+  try {
+    const preferenciaSalva = Number(window.localStorage.getItem(chavePreferenciaIntervalo));
+    if (intervalosSlot.includes(preferenciaSalva)) intervaloAgenda = preferenciaSalva;
+  } catch {
+    erroLeituraPreferenciaIntervalo = 'Não foi possível acessar as preferências salvas neste dispositivo.';
+  }
 
   renderizarListaServicos();
 
@@ -929,6 +1218,10 @@ function recalcularHoraFim() {
 }
 
 document.getElementById('campoHoraInicio').addEventListener('change', recalcularHoraFim);
+document.getElementById('campoClienteWhatsapp').addEventListener('input', atualizarFormatoWhatsapp);
+document.getElementById('iniciarCancelamentoAgendamento').addEventListener('click', iniciarCancelamentoAgendamento);
+document.getElementById('confirmarCancelamentoAgendamento').addEventListener('click', confirmarCancelamentoAgendamento);
+document.getElementById('excluirAgendamento').addEventListener('click', excluirAgendamento);
 document.getElementById('campoRecorrencia').addEventListener('change', () => {
   document.getElementById('repetirAteCampo').classList.toggle('hidden', document.getElementById('campoRecorrencia').value === 'nenhuma');
 });
@@ -948,6 +1241,14 @@ function abrirModalNovo(horaSugerida, profissionalIdSugerido) {
   document.getElementById('campoClienteNome').value = '';
   document.getElementById('campoClienteWhatsapp').value = '';
   document.getElementById('campoClienteNascimento').value = '';
+  document.getElementById('observacaoAgendamento').classList.add('hidden');
+  document.getElementById('textoObservacaoAgendamento').textContent = '';
+  document.getElementById('iniciarCancelamentoAgendamento').classList.add('hidden');
+  document.getElementById('areaCancelamentoAgendamento').classList.add('hidden');
+  document.getElementById('motivoCancelamentoAgendamento').value = '';
+  document.getElementById('erroCancelamentoAgendamento').classList.add('hidden');
+  document.getElementById('excluirAgendamento').classList.add('hidden');
+  document.getElementById('erroExclusaoAgendamento').classList.add('hidden');
   if (profissionalIdSugerido) document.getElementById('campoProfissional').value = profissionalIdSugerido;
   recalcularDuracaoEValor();
   mostrarEtapaForm();
@@ -963,6 +1264,15 @@ async function abrirModalEdicao(id) {
 
   agendamentoEmEdicaoId = ag.id;
   document.getElementById('modalTitulo').textContent = 'Editar agendamento';
+  const observacoes = String(ag.observacoes || '').trim();
+  document.getElementById('textoObservacaoAgendamento').textContent = observacoes;
+  document.getElementById('observacaoAgendamento').classList.toggle('hidden', observacoes === '');
+  document.getElementById('iniciarCancelamentoAgendamento').classList.toggle('hidden', ag.status !== 'agendado');
+  document.getElementById('areaCancelamentoAgendamento').classList.add('hidden');
+  document.getElementById('motivoCancelamentoAgendamento').value = '';
+  document.getElementById('erroCancelamentoAgendamento').classList.add('hidden');
+  document.getElementById('excluirAgendamento').classList.remove('hidden');
+  document.getElementById('erroExclusaoAgendamento').classList.add('hidden');
   document.getElementById('recorrenciaCampos').classList.add('hidden');
   const campoEncaixe = document.getElementById('campoEncaixeForcado');
   if (campoEncaixe) campoEncaixe.checked = Number(ag.encaixe_forcado) === 1;
@@ -973,8 +1283,8 @@ async function abrirModalEdicao(id) {
   document.getElementById('campoHoraFim').value = ag.hora_fim;
   recalcularDuracaoEValor();
   document.getElementById('campoClienteNome').value = ag.cliente_nome;
-  document.getElementById('campoClienteWhatsapp').value = ag.cliente_whatsapp;
-  document.getElementById('campoClienteNascimento').value = ag.cliente_nascimento;
+  document.getElementById('campoClienteWhatsapp').value = formatarWhatsapp(ag.cliente_whatsapp);
+  document.getElementById('campoClienteNascimento').value = ag.cliente_nascimento || '';
 
   mostrarEtapaForm();
   document.getElementById('modalAgendamento').classList.remove('hidden');
@@ -990,6 +1300,75 @@ function calcularDuracaoMin(inicio, fim) {
 function fecharModal() {
   document.getElementById('modalAgendamento').classList.add('hidden');
   document.getElementById('modalAgendamento').classList.remove('flex');
+}
+
+function iniciarCancelamentoAgendamento() {
+  document.getElementById('areaCancelamentoAgendamento').classList.remove('hidden');
+  document.getElementById('erroCancelamentoAgendamento').classList.add('hidden');
+  document.getElementById('motivoCancelamentoAgendamento').focus();
+}
+
+async function confirmarCancelamentoAgendamento() {
+  const motivo = document.getElementById('motivoCancelamentoAgendamento').value.trim();
+  const erro = document.getElementById('erroCancelamentoAgendamento');
+  const botao = document.getElementById('confirmarCancelamentoAgendamento');
+  if (!agendamentoEmEdicaoId || motivo === '') {
+    erro.textContent = 'Informe o motivo do cancelamento.';
+    erro.classList.remove('hidden');
+    return;
+  }
+
+  botao.disabled = true;
+  try {
+    const body = new URLSearchParams({
+      acao: 'cancelar',
+      id: String(agendamentoEmEdicaoId),
+      motivo,
+      csrf_token: csrfToken,
+    });
+    const resposta = await fetch(BASE, { method: 'POST', body });
+    const json = await resposta.json();
+    if (!resposta.ok || !json.ok) throw new Error(json.erro || 'Não foi possível cancelar o agendamento.');
+    fecharModal();
+    await carregarAgenda();
+  } catch (falha) {
+    erro.textContent = falha.message || 'Falha ao cancelar o agendamento.';
+    erro.classList.remove('hidden');
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+async function excluirAgendamento() {
+  if (!agendamentoEmEdicaoId) return;
+  const cliente = document.getElementById('campoClienteNome').value.trim();
+  const data = formatarDataBR(document.getElementById('campoData').value);
+  const hora = document.getElementById('campoHoraInicio').value;
+  const confirmado = window.confirm(
+    `Excluir permanentemente o agendamento de ${cliente} em ${data} às ${hora}?\n\nItens de comanda associados serão preservados e desvinculados do agendamento; pagamentos continuarão vinculados às comandas. Esta ação não pode ser desfeita.`
+  );
+  if (!confirmado) return;
+
+  const erro = document.getElementById('erroExclusaoAgendamento');
+  const botao = document.getElementById('excluirAgendamento');
+  botao.disabled = true;
+  try {
+    const body = new URLSearchParams({
+      acao: 'excluir',
+      id: String(agendamentoEmEdicaoId),
+      csrf_token: csrfToken,
+    });
+    const resposta = await fetch(BASE, { method: 'POST', body });
+    const json = await resposta.json();
+    if (!resposta.ok || !json.ok) throw new Error(json.erro || 'Não foi possível excluir o agendamento.');
+    fecharModal();
+    await carregarAgenda();
+  } catch (falha) {
+    erro.textContent = falha.message || 'Falha ao excluir o agendamento.';
+    erro.classList.remove('hidden');
+  } finally {
+    botao.disabled = false;
+  }
 }
 
 function mostrarEtapaForm() {
@@ -1008,13 +1387,17 @@ function irParaConfirmacao() {
   const clienteNome = document.getElementById('campoClienteNome').value.trim();
   const clienteWhatsapp = document.getElementById('campoClienteWhatsapp').value.trim();
   const clienteNascimento = document.getElementById('campoClienteNascimento').value;
+  const hojeIso = dataIso(new Date());
 
   const frequencia = document.getElementById('campoRecorrencia').value;
   const repetirAte = document.getElementById('campoRepetirAte').value;
   if (!idsServicos.length || !profissionalId || !data || !horaInicio || !horaFim || !valor
-      || !clienteNome || !clienteWhatsapp || !clienteNascimento) {
+      || !clienteNome || !clienteWhatsapp
+      || (clienteNascimento && (Number.isNaN(Date.parse(clienteNascimento)) || clienteNascimento > hojeIso))) {
     const erro = document.getElementById('modalErro');
-    erro.textContent = 'Preencha todos os campos obrigatórios.';
+    erro.textContent = clienteNascimento && clienteNascimento > hojeIso
+      ? 'A data de nascimento não pode ser futura.'
+      : 'Preencha todos os campos obrigatórios e confira a data de nascimento.';
     erro.classList.remove('hidden');
     return;
   }
@@ -1130,32 +1513,44 @@ function atualizarTituloPeriodo() {
   const { inicio, fim } = periodoAtual();
   let titulo;
   if (modoAgenda === 'day') {
-    titulo = textoData(inicio, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    const mes = textoData(inicio, { month: 'short' }).replace(/\./g, '');
+    titulo = `${String(inicio.getDate()).padStart(2, '0')} ${mes.charAt(0).toLocaleUpperCase('pt-BR') + mes.slice(1)} ${inicio.getFullYear()}`;
   } else if (modoAgenda === 'week') {
     titulo = `${textoData(inicio, { day: 'numeric', month: 'short' })} – ${textoData(somarDias(fim, -1), { day: 'numeric', month: 'short', year: 'numeric' })}`;
   } else {
     titulo = textoData(inicio, { month: 'long', year: 'numeric' });
   }
-  document.getElementById('tituloPeriodo').textContent = titulo;
+  const tituloElemento = document.getElementById('tituloPeriodo');
+  tituloElemento.textContent = titulo;
+  tituloElemento.classList.toggle('is-date-only', modoAgenda === 'day');
+  document.getElementById('labelModoPeriodo').textContent = { day: 'Dia', week: 'Semana', month: 'Mês' }[modoAgenda];
 }
 
 function renderizarMiniCalendario() {
   const selecionada = dataLocal(document.getElementById('filtroData').value);
-  const inicio = new Date(selecionada.getFullYear(), selecionada.getMonth(), 1);
   const diasNoMes = new Date(selecionada.getFullYear(), selecionada.getMonth() + 1, 0).getDate();
-  const nomesDias = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
-  let html = `<div class="mb-2 text-center text-sm font-medium capitalize">${textoData(inicio, { month: 'long', year: 'numeric' })}</div>
-    <div class="grid grid-cols-7 text-center text-xs text-gray-400">${nomesDias.map(dia => `<span class="py-1">${dia}</span>`).join('')}</div>
-    <div class="grid grid-cols-7 gap-y-1 text-center text-xs">`;
-  for (let vazio = 0; vazio < inicio.getDay(); vazio++) html += '<span></span>';
+  const mesAtual = new Date(selecionada.getFullYear(), selecionada.getMonth(), 1);
+  const diaHoje = dataIso(new Date());
+  document.getElementById('mesReferencia').textContent = textoData(mesAtual, { month: 'long', year: 'numeric' });
+  let html = '';
   for (let dia = 1; dia <= diasNoMes; dia++) {
     const iso = dataIso(new Date(selecionada.getFullYear(), selecionada.getMonth(), dia));
     const ativo = iso === document.getElementById('filtroData').value;
-    html += `<button type="button" data-mini-date="${iso}" class="mx-auto h-7 w-7 rounded-full ${ativo ? 'bg-purple-600 font-semibold text-white' : 'text-gray-700 hover:bg-purple-50'}">${dia}</button>`;
+    const dataDia = new Date(selecionada.getFullYear(), selecionada.getMonth(), dia);
+    const nomeDia = textoData(dataDia, { weekday: 'short' }).replace('.', '');
+    const nomeCompleto = textoData(dataDia, { weekday: 'long', day: 'numeric', month: 'long' });
+    html += `<button type="button" data-mini-date="${iso}" class="agenda-date-choice${ativo ? ' is-selected' : ''}${iso === diaHoje ? ' is-today' : ''}" aria-label="${escaparHtml(nomeCompleto)}" aria-pressed="${ativo}">
+      <span>${escaparHtml(nomeDia)}</span><strong>${dia}</strong>
+    </button>`;
   }
-  html += '</div>';
-  document.getElementById('miniCalendario').innerHTML = html;
-  document.getElementById('miniCalendario').querySelectorAll('[data-mini-date]').forEach(botao => {
+  const faixa = document.getElementById('miniCalendario');
+  faixa.innerHTML = html;
+  const dataAtiva = faixa.querySelector('.agenda-date-choice.is-selected');
+  if (dataAtiva) {
+    const deslocamentoAtivo = dataAtiva.getBoundingClientRect().left - faixa.getBoundingClientRect().left;
+    faixa.scrollLeft = Math.max(0, faixa.scrollLeft + deslocamentoAtivo - (faixa.clientWidth - dataAtiva.offsetWidth) / 2);
+  }
+  faixa.querySelectorAll('[data-mini-date]').forEach(botao => {
     botao.addEventListener('click', () => {
       document.getElementById('filtroData').value = botao.dataset.miniDate;
       carregarAgenda();
@@ -1170,7 +1565,7 @@ function renderizarFiltrosProfissionais() {
   container.innerHTML = profissionais.length ? profissionais.map(p => `
     <label class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-gray-50">
       <input type="checkbox" data-profissional="${Number(p.id)}" ${profissionaisSelecionados.has(Number(p.id)) ? 'checked' : ''}>
-      <span class="h-3 w-3 rounded-sm" style="background-color:${/^#[0-9a-f]{6}$/i.test(p.cor_agenda || '') ? p.cor_agenda : '#7c3aed'}"></span>
+      <span class="h-3 w-3 rounded-sm" style="background-color:${/^#[0-9a-f]{6}$/i.test(p.cor_agenda || '') ? p.cor_agenda : '#0369a1'}"></span>
       <span>${escaparHtml(p.nome)}</span>
     </label>
   `).join('') : '<p class="text-xs text-gray-400">Nenhum profissional encontrado.</p>';
@@ -1179,9 +1574,11 @@ function renderizarFiltrosProfissionais() {
       const id = Number(checkbox.dataset.profissional);
       if (checkbox.checked) profissionaisSelecionados.add(id);
       else profissionaisSelecionados.delete(id);
+      document.getElementById('contadorProfissionais').textContent = `${profissionaisSelecionados.size}/${profissionaisDisponiveis.length}`;
       renderizarAgenda();
     });
   });
+  document.getElementById('contadorProfissionais').textContent = `${profissionaisSelecionados.size}/${profissionaisDisponiveis.length}`;
 
   const bloqueioSelect = document.getElementById('bloqueioProfissional');
   const permitidos = profissionaisDisponiveis.filter(p => podeGerenciarTudo || Number(p.id) === Number(meuProfissionalId));
@@ -1202,13 +1599,29 @@ function colorProfissional(id) {
   return profissional && /^#[0-9a-f]{6}$/i.test(profissional.cor_agenda || '') ? profissional.cor_agenda : '#0f8b80';
 }
 
+function classeStatusAgendamento(agendamento) {
+  if (agendamento.status === 'concluido') return 'agenda-appointment--done';
+  if (agendamento.status === 'no_show') return 'agenda-appointment--absent';
+  if (agendamento.status === 'cancelado') return 'agenda-appointment--cancelled';
+  return 'agenda-appointment--scheduled';
+}
+
+function nomeStatusAgendamento(agendamento) {
+  if (agendamento.status === 'concluido') return 'Concluído';
+  if (agendamento.status === 'no_show') return 'Ausente';
+  if (agendamento.status === 'cancelado') return 'Cancelado';
+  return 'Agendado';
+}
+
 function cartaoAgendamento(agendamento, compacto) {
   const cor = colorProfissional(agendamento.profissional_id);
   const resumo = compacto
     ? `${agendamento.hora_inicio} · ${agendamento.cliente_nome}`
     : `${agendamento.hora_inicio} ${agendamento.cliente_nome} · ${agendamento.servico_nome}`;
-  return `<button type="button" onclick="abrirModalEdicao(${Number(agendamento.id)})" title="${escaparHtml(`${agendamento.hora_inicio}–${agendamento.hora_fim} · ${agendamento.cliente_nome} · ${agendamento.servico_nome} · ${agendamento.profissional_nome}`)}" class="block w-full overflow-hidden rounded-md px-2 py-1 text-left text-xs text-white shadow-sm hover:brightness-95" style="background-color:${cor}">
-    <span class="block font-semibold">${escaparHtml(resumo)}</span>
+  const encaixe = Number(agendamento.encaixe_forcado) === 1;
+  const status = nomeStatusAgendamento(agendamento);
+  return `<button type="button" onclick="abrirModalEdicao(${Number(agendamento.id)})" aria-label="${escaparHtml(`${agendamento.hora_inicio}–${agendamento.hora_fim}, ${agendamento.cliente_nome}, ${agendamento.servico_nome}, ${status}${encaixe ? ', encaixe' : ''}`)}" title="${escaparHtml(`${agendamento.hora_inicio}–${agendamento.hora_fim} · ${agendamento.cliente_nome} · ${agendamento.servico_nome} · ${agendamento.profissional_nome} · ${status}${encaixe ? ' · Encaixe' : ''}`)}" class="agenda-appointment ${classeStatusAgendamento(agendamento)}${encaixe ? ' is-encaixe' : ''}" style="--agenda-professional-color:${cor}">
+    <span class="agenda-appointment__heading"><span class="agenda-appointment__title">${escaparHtml(resumo)}</span>${encaixe ? '<span class="agenda-appointment__encaixe">Encaixe</span>' : ''}</span>
     ${compacto ? '' : `<span class="block truncate">${escaparHtml(agendamento.profissional_nome)}</span><span class="block truncate">${escaparHtml(agendamento.servico_nome)}</span>`}
   </button>`;
 }
@@ -1229,6 +1642,8 @@ function renderizarDia() {
   const altura = Math.max(600, (horaFinal - horaInicial) * pixelsPorHora);
   const profissionais = profissionaisDisponiveis.filter(p => profissionaisSelecionados.has(Number(p.id)));
   const horas = Array.from({ length: horaFinal - horaInicial + 1 }, (_, i) => horaInicial + i);
+  const passoMinutos = intervalosSlot.includes(Number(intervaloAgenda)) ? Number(intervaloAgenda) : 30;
+  const quantidadeSlots = Math.floor((horaFinal - horaInicial) * 60 / passoMinutos);
 
   if (!profissionais.length) {
     document.getElementById('gradeHorarios').innerHTML = '<p class="p-8 text-center text-sm text-gray-500">Selecione ao menos um profissional para visualizar a agenda.</p>';
@@ -1236,13 +1651,11 @@ function renderizarDia() {
   }
 
   const colunas = `64px repeat(${profissionais.length}, minmax(190px, 1fr))`;
-  const cabecalho = `<div class="sticky top-0 z-10 grid border-b bg-white" style="grid-template-columns:${colunas}">
+  const cabecalho = `<div class="agenda-day-header sticky top-0 z-10 grid border-b bg-white" style="grid-template-columns:${colunas}">
     <div class="border-r p-2 text-xs text-gray-400">${eventos.length} atend.</div>
     ${profissionais.map(p => `<div class="border-r p-2 text-center"><span class="mx-auto mb-1 block h-3 w-3 rounded-full" style="background-color:${colorProfissional(p.id)}"></span><span class="text-xs font-semibold">${escaparHtml(p.nome)}</span></div>`).join('')}
   </div>`;
-  const corpo = `<div class="relative grid" style="grid-template-columns:${colunas};height:${altura}px">
-    <div class="relative border-r bg-white">${horas.map(hora => `<span class="absolute right-2 -translate-y-1/2 text-[11px] text-gray-500" style="top:${(hora - horaInicial) * pixelsPorHora}px">${String(hora).padStart(2, '0')}:00</span>`).join('')}</div>
-    ${profissionais.map(profissional => {
+  const colunasProfissionais = profissionais.map(profissional => {
       const eventosProfissional = eventos.filter(a => Number(a.profissional_id) === Number(profissional.id));
       const bloqueiosProfissional = bloqueiosDia.filter(b => !b.profissional_id || Number(b.profissional_id) === Number(profissional.id));
       const eventosHtml = eventosProfissional.map(a => {
@@ -1257,21 +1670,31 @@ function renderizarDia() {
         const fim = new Date(String(b.data_hora_fim).replace(' ', 'T'));
         const top = ((inicio.getHours() * 60 + inicio.getMinutes()) - horaInicial * 60) * pixelsPorHora / 60;
         const alturaBloqueio = Math.max(26, ((fim.getHours() * 60 + fim.getMinutes()) - (inicio.getHours() * 60 + inicio.getMinutes())) * pixelsPorHora / 60);
-        return `<div title="${escaparHtml(b.motivo || 'Horário bloqueado')}" class="calendar-blocked absolute left-1 right-1 z-[1] overflow-hidden rounded-md border border-gray-400 bg-gray-200 p-2 text-[11px] text-gray-700" style="top:${top}px;height:${alturaBloqueio}px">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))}–${escaparHtml(String(b.data_hora_fim).slice(11, 16))} Bloqueado${b.motivo ? ` · ${escaparHtml(b.motivo)}` : ''}</div>`;
+        return `<div title="${escaparHtml(b.motivo || 'Horário bloqueado')}" class="calendar-blocked absolute left-1 right-1 z-[1] overflow-hidden rounded-md p-2 text-[11px]" style="top:${top}px;height:${alturaBloqueio}px">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))}–${escaparHtml(String(b.data_hora_fim).slice(11, 16))} Bloqueado${b.motivo ? ` · ${escaparHtml(b.motivo)}` : ''}</div>`;
       }).join('');
-      return `<div data-calendar-prof="${Number(profissional.id)}" class="relative border-r bg-white" style="height:${altura}px">
-        ${horas.map(hora => `<div class="absolute left-0 right-0 border-t border-gray-200" style="top:${(hora - horaInicial) * pixelsPorHora}px"></div>`).join('')}
+      return `<div data-calendar-prof="${Number(profissional.id)}" class="agenda-day-professional-column relative border-r bg-white" style="--agenda-column-height:${altura}px;height:${altura}px">
+        <div class="agenda-day-professional-name"><span class="agenda-day-professional-dot" style="background-color:${colorProfissional(profissional.id)}"></span>${escaparHtml(profissional.nome)}</div>
+        <div class="agenda-day-mobile-hours" aria-hidden="true">${horas.map(hora => `<span class="agenda-day-mobile-hour" style="top:${(hora - horaInicial) * pixelsPorHora}px">${String(hora).padStart(2, '0')}:00</span>`).join('')}</div>
+        ${Array.from({ length: quantidadeSlots + 1 }, (_, indice) => {
+          const minutos = indice * passoMinutos;
+          const horaCheia = minutos % 60 === 0;
+          return `<div class="agenda-slot-line${horaCheia ? ' agenda-slot-line--hour' : ''}" style="top:${minutos * pixelsPorHora / 60}px"></div>`;
+        }).join('')}
         ${eventosHtml}${bloqueiosHtml}
       </div>`;
-    }).join('')}
+    }).join('');
+  const corpo = `<div class="agenda-day-grid relative grid" style="grid-template-columns:${colunas};height:${altura}px">
+    <div class="agenda-day-time-column relative border-r bg-white">${horas.map(hora => `<span class="absolute right-2 -translate-y-1/2 text-[11px] text-gray-500" style="top:${(hora - horaInicial) * pixelsPorHora}px">${String(hora).padStart(2, '0')}:00</span>`).join('')}</div>
+    ${colunasProfissionais}
   </div>`;
   const container = document.getElementById('gradeHorarios');
-  container.innerHTML = `<div class="overflow-auto"><div class="min-w-max">${cabecalho}${corpo}</div></div>`;
+  container.innerHTML = `<div class="agenda-day-scroll overflow-auto"><div class="min-w-max">${cabecalho}${corpo}</div></div>`;
   container.querySelectorAll('[data-calendar-prof]').forEach(coluna => {
     coluna.addEventListener('click', event => {
-      if (event.target.closest('button') || event.target.closest('.calendar-blocked')) return;
+      if (event.target.closest('button') || event.target.closest('.calendar-blocked') || event.target.closest('.agenda-day-professional-name')) return;
       const rect = coluna.getBoundingClientRect();
-      const minutoNoDia = horaInicial * 60 + Math.max(0, event.clientY - rect.top) * 60 / pixelsPorHora;
+      const alturaCabecalho = coluna.querySelector('.agenda-day-professional-name').offsetHeight;
+      const minutoNoDia = horaInicial * 60 + Math.max(0, event.clientY - rect.top - alturaCabecalho) * 60 / pixelsPorHora;
       const inicioSlot = Math.floor(minutoNoDia / intervaloAgenda) * intervaloAgenda;
       if (inicioSlot >= 24 * 60) return;
       const hora = `${String(Math.floor(inicioSlot / 60)).padStart(2, '0')}:${String(inicioSlot % 60).padStart(2, '0')}`;
@@ -1285,14 +1708,14 @@ function renderizarSemana() {
   const eventos = eventosFiltrados();
   const dias = Array.from({ length: 7 }, (_, i) => somarDias(inicio, i));
   const cabecalho = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
-  document.getElementById('gradeHorarios').innerHTML = `<div class="grid min-w-[980px] grid-cols-7 divide-x">
+  document.getElementById('gradeHorarios').innerHTML = `<div class="agenda-week-grid grid min-w-[980px] grid-cols-7 divide-x">
     ${dias.map((dia, indice) => {
       const iso = dataIso(dia);
       const eventosDia = eventos.filter(a => a.data_atendimento === iso);
       const bloqueiosDia = bloqueiosAtuais.filter(b => b.data_hora_inicio.slice(0, 10) === iso);
-      return `<section class="min-h-[520px]"><button type="button" data-mini-date="${iso}" class="block w-full border-b bg-gray-50 p-3 text-center hover:bg-purple-50"><span class="block text-xs text-gray-500">${cabecalho[indice]}</span><span class="mt-1 inline-flex h-8 w-8 items-center justify-center rounded-full ${iso === document.getElementById('filtroData').value ? 'bg-purple-600 text-white' : ''}">${dia.getDate()}</span></button>
+      return `<section class="agenda-week-day min-h-[520px]"><button type="button" data-mini-date="${iso}" class="block w-full border-b bg-gray-50 p-3 text-center hover:bg-purple-50"><span class="block text-xs text-gray-500">${cabecalho[indice]}</span><span class="mt-1 inline-flex h-8 w-8 items-center justify-center rounded-full ${iso === document.getElementById('filtroData').value ? 'bg-purple-600 text-white' : ''}">${dia.getDate()}</span></button>
         <div class="space-y-2 p-2">${eventosDia.map(a => cartaoAgendamento(a, true)).join('')}
-        ${bloqueiosDia.map(b => `<div class="rounded border bg-gray-100 p-2 text-xs text-gray-600">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))} Bloqueado</div>`).join('')}
+        ${bloqueiosDia.map(b => `<div class="calendar-blocked rounded p-2 text-xs">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))} Bloqueado</div>`).join('')}
         ${!eventosDia.length && !bloqueiosDia.length ? '<p class="py-5 text-center text-xs text-gray-400">Sem agendamentos</p>' : ''}</div>
       </section>`;
     }).join('')}
@@ -1309,12 +1732,19 @@ function renderizarMes() {
   const quantidadeDias = new Date(selecionada.getFullYear(), selecionada.getMonth() + 1, 0).getDate();
   const eventos = eventosFiltrados();
   const nomesDias = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-  let html = `<div class="grid min-w-[840px] grid-cols-7 border-b bg-gray-50 text-center text-xs font-medium text-gray-500">${nomesDias.map(dia => `<div class="p-2">${dia}</div>`).join('')}</div><div class="grid min-w-[840px] grid-cols-7">`;
-  for (let i = 0; i < primeiroDia.getDay(); i++) html += '<div class="min-h-28 border-b border-r bg-gray-50/60"></div>';
+  let html = `<div class="agenda-month-weekdays grid min-w-[840px] grid-cols-7 border-b bg-gray-50 text-center text-xs font-medium text-gray-500">${nomesDias.map(dia => `<div class="p-2">${dia}</div>`).join('')}</div><div class="agenda-month-days grid min-w-[840px] grid-cols-7">`;
+  for (let i = 0; i < primeiroDia.getDay(); i++) html += '<div class="agenda-month-empty-day min-h-28 border-b border-r bg-gray-50/60"></div>';
   for (let dia = 1; dia <= quantidadeDias; dia++) {
-    const iso = dataIso(new Date(selecionada.getFullYear(), selecionada.getMonth(), dia));
+    const dataDia = new Date(selecionada.getFullYear(), selecionada.getMonth(), dia);
+    const iso = dataIso(dataDia);
+    const nomeDia = nomesDias[dataDia.getDay()];
     const eventosDia = eventos.filter(a => a.data_atendimento === iso);
-    html += `<button type="button" data-mini-date="${iso}" class="min-h-28 overflow-hidden border-b border-r p-2 text-left align-top hover:bg-purple-50/50"><span class="mb-1 block text-xs font-medium ${iso === document.getElementById('filtroData').value ? 'text-purple-700' : 'text-gray-700'}">${dia}</span>${eventosDia.slice(0, 3).map(a => `<span class="mb-1 block truncate rounded px-1.5 py-1 text-[10px] text-white" style="background-color:${colorProfissional(a.profissional_id)}">${escaparHtml(a.hora_inicio)} ${escaparHtml(a.cliente_nome)}</span>`).join('')}${eventosDia.length > 3 ? `<span class="text-[10px] text-gray-500">+${eventosDia.length - 3} mais</span>` : ''}</button>`;
+    const bloqueiosDia = bloqueiosAtuais.filter(b => b.data_hora_inicio.slice(0, 10) === iso);
+    const itensDia = [
+      ...eventosDia.map(a => `<span class="agenda-month-event ${classeStatusAgendamento(a)}${Number(a.encaixe_forcado) === 1 ? ' is-encaixe' : ''}" style="--agenda-professional-color:${colorProfissional(a.profissional_id)}" title="${escaparHtml(`${a.cliente_nome} · ${nomeStatusAgendamento(a)}`)}">${escaparHtml(a.hora_inicio)} ${escaparHtml(a.cliente_nome)}</span>`),
+      ...bloqueiosDia.map(b => `<span class="agenda-month-event agenda-month-blocked" title="${escaparHtml(b.motivo || 'Horário bloqueado')}">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))} Bloqueado</span>`),
+    ];
+    html += `<button type="button" data-mini-date="${iso}" class="agenda-month-day min-h-28 overflow-hidden border-b border-r p-2 text-left align-top hover:bg-purple-50/50"><span class="agenda-month-day-label"><span class="agenda-month-day-number ${iso === document.getElementById('filtroData').value ? 'text-purple-700' : 'text-gray-700'}">${dia}</span><span class="agenda-month-day-name">${nomeDia}</span></span>${itensDia.slice(0, 3).join('')}${itensDia.length > 3 ? `<span class="text-[10px] text-gray-500">+${itensDia.length - 3} mais</span>` : ''}</button>`;
   }
   html += '</div>';
   document.getElementById('gradeHorarios').innerHTML = `<div class="overflow-x-auto">${html}</div>`;
@@ -1335,7 +1765,8 @@ function renderizarAgenda() {
 function atualizarBotoesModo() {
   document.querySelectorAll('.modoAgenda').forEach(botao => {
     const ativo = botao.dataset.view === modoAgenda;
-    botao.className = `modoAgenda rounded-md px-3 py-1.5 text-sm ${ativo ? 'bg-purple-600 font-medium text-white' : 'text-gray-600 hover:bg-white'}`;
+    botao.classList.toggle('is-active', ativo);
+    botao.setAttribute('aria-pressed', String(ativo));
   });
 }
 
@@ -1399,6 +1830,87 @@ document.getElementById('mesProximo').addEventListener('click', () => {
   carregarAgenda();
 });
 
+const modalConfiguracaoAgenda = document.getElementById('modalConfiguracaoAgenda');
+const botaoAbrirConfiguracaoAgenda = document.getElementById('abrirConfiguracaoAgenda');
+
+function mostrarErroConfiguracaoAgenda(mensagem) {
+  const erro = document.getElementById('erroConfiguracaoAgenda');
+  erro.textContent = mensagem;
+  erro.hidden = !mensagem;
+}
+
+function abrirConfiguracaoAgenda() {
+  document.getElementById('duracaoSlotAgenda').value = String(intervaloAgenda);
+  mostrarErroConfiguracaoAgenda(erroLeituraPreferenciaIntervalo);
+  modalConfiguracaoAgenda.classList.remove('hidden');
+  modalConfiguracaoAgenda.classList.add('flex');
+  modalConfiguracaoAgenda.setAttribute('aria-hidden', 'false');
+  document.getElementById('duracaoSlotAgenda').focus();
+}
+
+function fecharConfiguracaoAgenda() {
+  modalConfiguracaoAgenda.classList.add('hidden');
+  modalConfiguracaoAgenda.classList.remove('flex');
+  modalConfiguracaoAgenda.setAttribute('aria-hidden', 'true');
+  botaoAbrirConfiguracaoAgenda.focus();
+}
+
+botaoAbrirConfiguracaoAgenda.addEventListener('click', abrirConfiguracaoAgenda);
+document.getElementById('fecharConfiguracaoAgenda').addEventListener('click', fecharConfiguracaoAgenda);
+modalConfiguracaoAgenda.addEventListener('click', evento => {
+  if (evento.target === modalConfiguracaoAgenda) fecharConfiguracaoAgenda();
+});
+document.getElementById('formConfiguracaoAgenda').addEventListener('submit', evento => {
+  evento.preventDefault();
+  const valor = Number(document.getElementById('duracaoSlotAgenda').value);
+  if (!intervalosSlot.includes(valor)) {
+    mostrarErroConfiguracaoAgenda('Selecione uma duração de slot válida.');
+    return;
+  }
+  try {
+    window.localStorage.setItem(chavePreferenciaIntervalo, String(valor));
+  } catch {
+    mostrarErroConfiguracaoAgenda('Não foi possível salvar a preferência neste dispositivo. Verifique as permissões de armazenamento do navegador.');
+    return;
+  }
+  intervaloAgenda = valor;
+  erroLeituraPreferenciaIntervalo = '';
+  renderizarAgenda();
+  fecharConfiguracaoAgenda();
+});
+
+const botaoToggleProfissionais = document.getElementById('toggleProfissionais');
+const painelProfissionais = document.getElementById('painelProfissionais');
+function fecharPainelProfissionais() {
+  painelProfissionais.hidden = true;
+  botaoToggleProfissionais.setAttribute('aria-expanded', 'false');
+}
+botaoToggleProfissionais.addEventListener('click', () => {
+  const aberto = botaoToggleProfissionais.getAttribute('aria-expanded') === 'true';
+  painelProfissionais.hidden = aberto;
+  botaoToggleProfissionais.setAttribute('aria-expanded', String(!aberto));
+  if (!aberto) document.getElementById('buscaProfissional').focus();
+});
+document.addEventListener('click', evento => {
+  if (!evento.target.closest('.agenda-professional-filter')) fecharPainelProfissionais();
+});
+document.addEventListener('keydown', evento => {
+  if (evento.key === 'Escape') {
+    if (!modalConfiguracaoAgenda.classList.contains('hidden')) fecharConfiguracaoAgenda();
+    fecharPainelProfissionais();
+  }
+});
+document.getElementById('toggleLegenda').addEventListener('click', evento => {
+  const botao = evento.currentTarget;
+  const legenda = document.getElementById('legendaAgenda');
+  const aberta = botao.getAttribute('aria-expanded') === 'true';
+  botao.setAttribute('aria-expanded', String(!aberta));
+  botao.setAttribute('aria-label', aberta ? 'Mostrar legenda' : 'Ocultar legenda');
+  botao.title = aberta ? 'Mostrar legenda' : 'Ocultar legenda';
+  legenda.classList.toggle('hidden', aberta);
+});
+document.getElementById('atualizarAgenda').addEventListener('click', carregarAgenda);
+
 function abrirBloqueio() {
   document.getElementById('bloqueioData').value = document.getElementById('filtroData').value;
   document.getElementById('modalBloqueio').classList.remove('hidden');
@@ -1458,8 +1970,17 @@ async function carregarHorarios() {
   document.getElementById('horariosConteudo').innerHTML = html;
 }
 
+atualizarBotoesModo();
+const abrirNovoAgendamento = new URLSearchParams(window.location.search).get('novo') === '1';
 carregarOpcoes().then(() => {
   return Promise.all([carregarAgenda(), carregarHorarios()]);
+}).then(() => {
+  if (!abrirNovoAgendamento) return;
+  abrirModalNovo('09:00');
+  const parametros = new URLSearchParams(window.location.search);
+  parametros.delete('novo');
+  const consulta = parametros.toString();
+  window.history.replaceState(null, '', `${window.location.pathname}${consulta ? `?${consulta}` : ''}${window.location.hash}`);
 }).catch(erro => {
   document.getElementById('gradeHorarios').textContent = erro.message;
   document.getElementById('horariosConteudo').textContent = erro.message;

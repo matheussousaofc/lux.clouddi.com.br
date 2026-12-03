@@ -36,15 +36,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Entrar - Lux ERP</title>
+<title>Entrar - AgendAÍ</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
 <body class="app-theme app-auth bg-gray-50 min-h-screen flex items-center justify-center">
 <div class="bg-white shadow rounded-xl p-8 w-full max-w-md">
-  <a class="auth-brand" href="/" aria-label="Clouddi ERP — página inicial">
-    <span class="auth-brand-mark" aria-hidden="true">C</span>
-    <span>clouddi<span class="auth-brand-dot">.</span></span>
+  <a class="auth-brand" href="/" aria-label="AgendAÍ — página inicial">
+    <span class="auth-brand-mark" aria-hidden="true">A</span>
+    <span>Agend<span class="auth-brand-dot">AÍ</span></span>
   </a>
   <h1 class="text-lg font-bold text-gray-800 mb-6">Acesso do proprietário</h1>
 
@@ -67,9 +67,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     </button>
   </form>
 
-  <p class="text-sm text-gray-500 mt-4">
-    Não tem conta? <a href="/owner/cadastro.php" class="text-purple-600 hover:underline">Criar conta</a>
-  </p>
 </div>
 </body>
 </html>

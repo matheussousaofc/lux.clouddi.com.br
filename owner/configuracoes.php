@@ -73,14 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sucesso = 'Contatos de notificação salvos. O envio automático exige integração externa.';
         }
     } elseif ($acao === 'personalizacao') {
-        $cor = trim((string) ($_POST['cor_primaria'] ?? ''));
-        if (!preg_match('/^#[0-9a-fA-F]{6}$/', $cor)) {
-            $erro = 'Escolha uma cor hexadecimal válida.';
-        } else {
-            $stmt = $pdo->prepare('UPDATE company_settings SET cor_primaria = ? WHERE company_id = ?');
-            $stmt->execute([$cor, $companyId]);
-            $sucesso = 'Personalização salva.';
-        }
+        $erro = 'A cor de destaque do AgendAÍ é fixa para todo o sistema.';
     } elseif ($acao === 'horarios') {
         $dias = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
         $horariosInvalidos = false;
@@ -169,7 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $stmt = $pdo->prepare('
     SELECT c.nome_fantasia, c.razao_social, c.telefone, c.email_contato,
            cs.intervalo_agendamento_min, cs.antecedencia_minima_min,
-           cs.email_notificacoes, cs.whatsapp_notificacoes, cs.cor_primaria
+           cs.email_notificacoes, cs.whatsapp_notificacoes
     FROM companies c
     LEFT JOIN company_settings cs ON cs.company_id = c.id
     WHERE c.id = ?
@@ -235,7 +228,7 @@ require __DIR__ . '/../includes/app_navigation.php';
       <a href="#estoque" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Estoque</span><span class="mt-1 block text-sm text-gray-700">Consulte a disponibilidade do módulo <b class="float-right text-purple-600">›</b></span></a>
       <a href="/owner/financeiro.php" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Financeiro</span><span class="mt-1 block text-sm text-gray-700">Gerencie comandas e recebimentos <b class="float-right text-purple-600">›</b></span></a>
       <a href="/owner/profissionais.php#permissoes" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Grupos de Acessos</span><span class="mt-1 block text-sm text-gray-700">Gerencie as permissões atuais da equipe <b class="float-right text-purple-600">›</b></span></a>
-      <a href="#personalizacao" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Customizações</span><span class="mt-1 block text-sm text-gray-700">Personalize a cor de destaque <b class="float-right text-purple-600">›</b></span></a>
+      <a href="#personalizacao" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Identidade visual</span><span class="mt-1 block text-sm text-gray-700">Cor azul céu padronizada em todo o sistema <b class="float-right text-purple-600">›</b></span></a>
       <a href="#nota-fiscal" class="rounded-lg border border-gray-200 p-4 shadow-sm transition hover:border-purple-300 hover:shadow"><span class="text-xs font-medium text-gray-500">Nota Fiscal</span><span class="mt-1 block text-sm text-gray-700">Veja os requisitos de integração fiscal <b class="float-right text-purple-600">›</b></span></a>
     </div>
   </section>
@@ -290,12 +283,11 @@ require __DIR__ . '/../includes/app_navigation.php';
   </section>
 
   <section id="personalizacao" class="scroll-mt-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">
-    <h2 class="mb-4 text-base font-semibold">Customizações</h2>
-    <form method="post" class="flex flex-wrap items-end gap-4">
-      <input type="hidden" name="csrf_token" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="acao" value="personalizacao">
-      <label class="text-sm">Cor de destaque<input type="color" name="cor_primaria" value="<?= h($config['cor_primaria'] ?: '#4f46e5') ?>" class="mt-1 block h-10 w-20 rounded border p-1"></label>
-      <button class="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700">Salvar personalização</button>
-    </form>
+    <h2 class="mb-2 text-base font-semibold">Identidade visual</h2>
+    <p class="text-sm text-gray-600">A cor azul céu é fixa para empresários, profissionais e painel Master, mantendo a identidade visual consistente.</p>
+    <span class="mt-3 inline-flex items-center gap-2 rounded-full bg-sky-50 px-3 py-1 text-sm font-medium text-sky-800">
+      <i class="h-3 w-3 rounded-full bg-sky-700" aria-hidden="true"></i>Azul céu
+    </span>
   </section>
 
   <section id="estoque" class="scroll-mt-4 rounded-xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6">

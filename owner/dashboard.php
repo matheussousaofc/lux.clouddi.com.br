@@ -88,6 +88,10 @@ $totalServicosAtivos = (int) $stmt->fetchColumn();
 $stmt = $pdo->prepare('SELECT COUNT(*) FROM profissionais WHERE company_id = ? AND status = "ativo"');
 $stmt->execute([$companyId]);
 $totalProfissionaisAtivos = (int) $stmt->fetchColumn();
+$stmt = $pdo->prepare('SELECT COUNT(*) FROM agendamentos WHERE company_id = ? AND status <> "cancelado"');
+$stmt->execute([$companyId]);
+$temAgendamentosRegistrados = (int) $stmt->fetchColumn() > 0;
+$assinaturaAtiva = empresaTemAcessoAtivo($companyId);
 
 $inicioGrafico = $mesAtual->modify('-5 months');
 $inicioGraficoSql = $inicioGrafico->format('Y-m-d H:i:s');
@@ -252,16 +256,23 @@ $statusClasse = [
     'no_show' => 'dashboard-recent-status--missed',
 ];
 $appCurrentPage = 'dashboard';
-$appPageTitle = 'Dashboard';
-$appPageSubtitle = 'Resumo financeiro, clientes e agenda da empresa.';
+$appPageTitle = 'Início';
+$appPageSubtitle = 'Acompanhe a rotina e os resultados do seu negócio.';
 $appPageEyebrow = (string) $empresa['nome_fantasia'];
+$passosConfiguracao = [
+    ['titulo' => 'Cadastre seus serviços', 'descricao' => 'Defina o que sua equipe oferece.', 'href' => '/owner/servicos.php', 'concluido' => $totalServicosAtivos > 0],
+    ['titulo' => 'Organize sua equipe', 'descricao' => 'Cadastre os profissionais que atendem.', 'href' => '/owner/profissionais.php', 'concluido' => $totalProfissionaisAtivos > 0],
+    ['titulo' => 'Registre seu primeiro atendimento', 'descricao' => 'Comece a organizar os horários na agenda.', 'href' => '/owner/agenda.php?novo=1', 'concluido' => $temAgendamentosRegistrados],
+];
+$passosConfiguracaoConcluidos = count(array_filter($passosConfiguracao, static fn(array $passo): bool => $passo['concluido']));
+$percentualConfiguracao = (int) round($passosConfiguracaoConcluidos / count($passosConfiguracao) * 100);
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dashboard · <?= h($empresa['nome_fantasia']) ?></title>
+<title>Início · AgendAÍ</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
   body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
@@ -274,7 +285,78 @@ $appPageEyebrow = (string) $empresa['nome_fantasia'];
 <body class="app-theme app-owner min-h-screen bg-slate-50 text-slate-800">
 <?php require __DIR__ . '/../includes/app_navigation.php'; ?>
 <main class="app-dashboard mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <section class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Indicadores principais">
+      <section class="dashboard-welcome" aria-labelledby="dashboard-welcome-title">
+        <div class="dashboard-welcome__copy">
+          <p class="dashboard-eyebrow">Seu espaço de gestão</p>
+          <h2 id="dashboard-welcome-title">Olá<?= $nomeUsuario !== '' ? ', ' . h($nomeUsuario) : '' ?>!</h2>
+          <p>Tenha uma visão rápida dos atendimentos, clientes e movimentações do seu negócio.</p>
+        </div>
+        <div class="dashboard-welcome__actions">
+          <a class="dashboard-action dashboard-action--primary" href="/owner/agenda.php?novo=1">Novo agendamento</a>
+          <?php if ($ehOwner): ?>
+            <a class="dashboard-action dashboard-action--secondary" href="/owner/financeiro.php">Acessar financeiro</a>
+          <?php else: ?>
+            <a class="dashboard-action dashboard-action--secondary" href="/profissional/perfil.php">Meu perfil</a>
+          <?php endif; ?>
+        </div>
+      </section>
+
+      <?php if ($ehOwner): ?>
+        <section class="dashboard-plan-banner<?= $assinaturaAtiva ? '' : ' is-attention' ?>" aria-label="Situação da assinatura">
+          <span class="dashboard-plan-banner__icon" aria-hidden="true"><?= $assinaturaAtiva ? '✓' : '!' ?></span>
+          <div class="dashboard-plan-banner__copy">
+            <strong><?= $assinaturaAtiva ? 'Acesso da empresa liberado' : 'Atenção à situação da assinatura' ?></strong>
+            <span>Plano <?= h($empresa['plano'] ?: 'não definido') ?> · Status: <?= h($empresa['status_mensalidade'] ?: 'não informado') ?></span>
+          </div>
+          <a href="/owner/assinatura.php">Ver assinatura</a>
+        </section>
+
+        <section class="dashboard-setup" aria-labelledby="dashboard-setup-title">
+          <div class="dashboard-section-heading">
+            <div>
+              <p class="dashboard-eyebrow">Primeiros passos</p>
+              <h2 id="dashboard-setup-title">Prepare seu espaço</h2>
+            </div>
+            <span class="dashboard-setup__progress-label"><?= $passosConfiguracaoConcluidos ?> de <?= count($passosConfiguracao) ?> concluídos</span>
+          </div>
+          <div class="dashboard-setup__progress" role="progressbar" aria-label="Configuração inicial" aria-valuemin="0" aria-valuemax="<?= count($passosConfiguracao) ?>" aria-valuenow="<?= $passosConfiguracaoConcluidos ?>">
+            <span style="width: <?= $percentualConfiguracao ?>%"></span>
+          </div>
+          <div class="dashboard-setup__grid">
+            <?php foreach ($passosConfiguracao as $passo): ?>
+              <a class="dashboard-setup__item<?= $passo['concluido'] ? ' is-complete' : '' ?>" href="<?= h($passo['href']) ?>">
+                <span class="dashboard-setup__check" aria-hidden="true"><?= $passo['concluido'] ? '✓' : '•' ?></span>
+                <span>
+                  <strong><?= h($passo['titulo']) ?></strong>
+                  <small><?= h($passo['concluido'] ? 'Concluído' : $passo['descricao']) ?></small>
+                </span>
+                <span class="dashboard-setup__arrow" aria-hidden="true">→</span>
+              </a>
+            <?php endforeach; ?>
+          </div>
+        </section>
+      <?php endif; ?>
+
+      <section class="dashboard-shortcuts" aria-labelledby="dashboard-shortcuts-title">
+        <div class="dashboard-section-heading">
+          <div>
+            <p class="dashboard-eyebrow">Acesso rápido</p>
+            <h2 id="dashboard-shortcuts-title">Atalhos para sua rotina</h2>
+          </div>
+        </div>
+        <div class="dashboard-shortcuts__grid">
+          <a class="dashboard-shortcut" href="/owner/agenda.php?novo=1"><span class="dashboard-shortcut__icon" aria-hidden="true">+</span><span><strong>Novo agendamento</strong><small>Adicionar atendimento à agenda</small></span><span aria-hidden="true">→</span></a>
+          <?php if ($ehOwner): ?>
+            <a class="dashboard-shortcut" href="/owner/financeiro.php"><span class="dashboard-shortcut__icon" aria-hidden="true">R$</span><span><strong>Caixa e financeiro</strong><small>Consultar movimentações</small></span><span aria-hidden="true">→</span></a>
+            <a class="dashboard-shortcut" href="/owner/servicos.php"><span class="dashboard-shortcut__icon" aria-hidden="true">◇</span><span><strong>Serviços</strong><small>Gerenciar serviços ativos</small></span><span aria-hidden="true">→</span></a>
+          <?php else: ?>
+            <a class="dashboard-shortcut" href="/profissional/perfil.php"><span class="dashboard-shortcut__icon" aria-hidden="true">◎</span><span><strong>Meu perfil</strong><small>Consultar seus dados</small></span><span aria-hidden="true">→</span></a>
+          <?php endif; ?>
+          <a class="dashboard-shortcut" href="/owner/agenda.php"><span class="dashboard-shortcut__icon" aria-hidden="true">▦</span><span><strong>Ver agenda</strong><small>Acompanhar próximos atendimentos</small></span><span aria-hidden="true">→</span></a>
+        </div>
+      </section>
+
+      <section id="dashboard-metrics" class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5" aria-label="Indicadores principais">
         <article class="rounded-xl border border-slate-200 bg-white p-5">
           <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Entradas de caixa · mês</p>
           <p class="mt-2 text-2xl font-semibold text-emerald-700"><?= moeda($financeiroAtual['entradas']) ?></p>
@@ -302,7 +384,7 @@ $appPageEyebrow = (string) $empresa['nome_fantasia'];
         </article>
       </section>
 
-      <section class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <section id="financial-overview" class="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <article class="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-2">
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -350,7 +432,7 @@ $appPageEyebrow = (string) $empresa['nome_fantasia'];
         </article>
       </section>
 
-      <section class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <section id="business-growth" class="grid grid-cols-1 gap-4 md:grid-cols-2">
         <article class="rounded-xl border border-slate-200 bg-white p-5">
           <p class="text-xs font-medium uppercase tracking-wide text-slate-400">Crescimento de clientes</p>
           <div class="mt-2 flex items-baseline gap-2"><strong class="text-2xl text-slate-900"><?= $clientesNovosMes ?></strong><span class="text-sm text-slate-500">novos neste mês</span></div>
@@ -363,7 +445,7 @@ $appPageEyebrow = (string) $empresa['nome_fantasia'];
         </article>
       </section>
 
-      <section class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      <section id="upcoming-appointments" class="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <article class="overflow-hidden rounded-xl border border-slate-200 bg-white lg:col-span-2">
           <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
             <div><h2 class="text-sm font-semibold text-slate-900">Próximos atendimentos</h2><p class="mt-1 text-xs text-slate-400">Agenda dos próximos sete dias</p></div>
