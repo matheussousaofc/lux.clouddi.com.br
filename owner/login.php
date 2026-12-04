@@ -37,14 +37,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="/assets/img/favicon.png">
-<title>Entrar - AgendAÍ</title>
+<title>Entrar - UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
 </head>
 <body class="app-theme app-auth bg-gray-50 min-h-screen flex items-center justify-center">
 <div class="bg-white shadow rounded-xl p-8 w-full max-w-md">
-  <a class="auth-brand" href="/" aria-label="AgendAÍ — página inicial">
-    <img class="auth-brand__logo" src="/assets/img/logo.png" alt="AgendAÍ">
+  <a class="auth-brand" href="/" aria-label="UPLY — página inicial">
+    <img class="auth-brand__logo" src="/assets/img/logo.png" alt="UPLY">
   </a>
   <h1 class="text-lg font-bold text-gray-800 mb-6">Acesso do proprietário</h1>
 

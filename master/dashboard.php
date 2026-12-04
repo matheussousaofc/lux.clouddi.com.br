@@ -14,6 +14,7 @@ $receitaPrevista = (float) $pdo->query("SELECT COALESCE(SUM(valor_mensalidade),0
 $receitaEmRisco  = (float) $pdo->query("SELECT COALESCE(SUM(valor_mensalidade),0) FROM companies WHERE status_mensalidade IN ('atrasada','suspensa')")->fetchColumn();
 
 $totalServicos = (int) $pdo->query('SELECT COUNT(*) FROM servicos')->fetchColumn();
+$nomeMaster = trim((string) ($_SESSION['nome'] ?? ''));
 
 $ultimasEmpresas = $pdo->query('
     SELECT id, nome_fantasia, plano, valor_mensalidade, status_mensalidade, criado_em
@@ -41,6 +42,13 @@ function moeda(?float $v): string
 $masterCurrentPage = 'dashboard';
 $masterPageTitle = 'Visão geral';
 $masterPageSubtitle = 'Acompanhe empresas, assinaturas e indicadores do sistema.';
+$statusEmpresas = [
+    ['label' => 'Ativas', 'total' => $ativas, 'classe' => 'is-active'],
+    ['label' => 'Atrasadas', 'total' => $atrasadas, 'classe' => 'is-late'],
+    ['label' => 'Suspensas', 'total' => $suspensas, 'classe' => 'is-suspended'],
+    ['label' => 'Canceladas', 'total' => $canceladas, 'classe' => 'is-cancelled'],
+];
+$totalEmpresasParaBarra = max(1, $totalEmpresas);
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -48,7 +56,7 @@ $masterPageSubtitle = 'Acompanhe empresas, assinaturas e indicadores do sistema.
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="/assets/img/favicon.png">
-<title>Dashboard — Painel Master</title>
+<title>Visão geral · UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
   body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
@@ -59,107 +67,126 @@ $masterPageSubtitle = 'Acompanhe empresas, assinaturas e indicadores do sistema.
 </head>
 <body class="app-theme app-master bg-slate-50 text-slate-800 min-h-screen">
 <?php require __DIR__ . '/../includes/master_navigation.php'; ?>
-<main class="app-master-dashboard mx-auto max-w-7xl space-y-8 p-4 sm:p-6 lg:p-8">
-      <div class="flex flex-wrap items-end justify-between gap-4">
-        <p class="text-sm text-slate-500">Indicadores consolidados e atividade recente.</p>
-        <a href="/master/empresas.php" class="inline-flex min-h-11 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 transition">Nova empresa</a>
+<main class="app-master-dashboard master-dashboard mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">
+  <section class="dashboard-welcome" aria-labelledby="master-welcome-title">
+    <div class="dashboard-welcome__copy">
+      <p class="dashboard-eyebrow">Visão da plataforma</p>
+      <h2 id="master-welcome-title">Olá, <?= htmlspecialchars($nomeMaster !== '' ? $nomeMaster : 'Master', ENT_QUOTES, 'UTF-8') ?>.</h2>
+      <p>Gerencie empresas, acompanhe assinaturas e consulte os principais indicadores do UPLY em um só lugar.</p>
+    </div>
+    <div class="dashboard-welcome__actions">
+      <a href="/master/empresas.php" class="dashboard-action dashboard-action--primary">Cadastrar empresa</a>
+      <a href="/master/assinaturas.php" class="dashboard-action dashboard-action--secondary">Planos e assinaturas</a>
+    </div>
+  </section>
+
+  <section class="master-metric-grid" aria-label="Indicadores da plataforma">
+    <article class="master-metric-card">
+      <div class="master-metric-card__heading">
+        <p class="master-metric-card__label">Empresas ativas</p>
+        <span class="master-metric-icon is-primary" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4M9 9v.01M9 12v.01M9 15v.01M9 18v.01M15 14v.01M15 17v.01"/></svg>
+        </span>
       </div>
+      <p class="master-metric-card__value"><?= $ativas ?></p>
+      <p class="master-metric-card__note">de <?= $totalEmpresas ?> empresas cadastradas</p>
+    </article>
+    <article class="master-metric-card">
+      <div class="master-metric-card__heading">
+        <p class="master-metric-card__label">Receita mensal prevista</p>
+        <span class="master-metric-icon is-success" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        </span>
+      </div>
+      <p class="master-metric-card__value is-success"><?= moeda($receitaPrevista) ?></p>
+      <p class="master-metric-card__note">mensalidades de empresas ativas</p>
+    </article>
+    <article class="master-metric-card">
+      <div class="master-metric-card__heading">
+        <p class="master-metric-card__label">Receita em risco</p>
+        <span class="master-metric-icon is-warning" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18.5A1.7 1.7 0 0 0 3.3 21h17.4a1.7 1.7 0 0 0 1.5-2.5L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+        </span>
+      </div>
+      <p class="master-metric-card__value is-warning"><?= moeda($receitaEmRisco) ?></p>
+      <p class="master-metric-card__note"><?= $atrasadas ?> atrasada(s) · <?= $suspensas ?> suspensa(s)</p>
+    </article>
+    <article class="master-metric-card">
+      <div class="master-metric-card__heading">
+        <p class="master-metric-card__label">Serviços cadastrados</p>
+        <span class="master-metric-icon is-neutral" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h16M4 19h16M8 5v.01M8 12v.01M8 19v.01"/></svg>
+        </span>
+      </div>
+      <p class="master-metric-card__value"><?= $totalServicos ?></p>
+      <p class="master-metric-card__note">somando todas as empresas</p>
+    </article>
+  </section>
 
-      <!-- KPIs -->
-      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-          <p class="text-xs font-medium text-slate-400 uppercase tracking-wide">Empresas ativas</p>
-          <p class="mt-2 text-2xl font-semibold text-slate-900"><?= $ativas ?></p>
-          <p class="mt-1 text-xs text-slate-400">de <?= $totalEmpresas ?> cadastradas</p>
+  <section class="master-dashboard-grid" aria-label="Resumo e empresas recentes">
+    <article class="master-dashboard-card master-status-card">
+      <header class="master-dashboard-card__header">
+        <div>
+          <p class="dashboard-eyebrow">Acompanhamento</p>
+          <h2>Empresas por status</h2>
         </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-          <p class="text-xs font-medium text-slate-400 uppercase tracking-wide">Receita mensal prevista</p>
-          <p class="mt-2 text-2xl font-semibold text-emerald-600"><?= moeda($receitaPrevista) ?></p>
-          <p class="mt-1 text-xs text-slate-400">mensalidades ativas</p>
-        </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-          <p class="text-xs font-medium text-slate-400 uppercase tracking-wide">Receita em risco</p>
-          <p class="mt-2 text-2xl font-semibold text-amber-600"><?= moeda($receitaEmRisco) ?></p>
-          <p class="mt-1 text-xs text-slate-400"><?= $atrasadas ?> atrasada(s) · <?= $suspensas ?> suspensa(s)</p>
-        </div>
-        <div class="bg-white rounded-xl border border-slate-200 p-5">
-          <p class="text-xs font-medium text-slate-400 uppercase tracking-wide">Serviços cadastrados</p>
-          <p class="mt-2 text-2xl font-semibold text-slate-900"><?= $totalServicos ?></p>
-          <p class="mt-1 text-xs text-slate-400">em todas as empresas</p>
-        </div>
-      </section>
+        <a href="/master/empresas.php" class="master-dashboard-card__link">Ver empresas</a>
+      </header>
+      <p class="master-status-total"><strong><?= $totalEmpresas ?></strong><span>empresas cadastradas</span></p>
+      <div class="master-status-bar" role="img" aria-label="Distribuição das <?= $totalEmpresas ?> empresas por status">
+        <?php foreach ($statusEmpresas as $item): ?>
+          <span class="master-status-bar__segment <?= $item['classe'] ?>" style="width: <?= number_format(($item['total'] / $totalEmpresasParaBarra) * 100, 2, '.', '') ?>%"></span>
+        <?php endforeach; ?>
+      </div>
+      <ul class="master-status-list">
+        <?php foreach ($statusEmpresas as $item): ?>
+          <li>
+            <span class="master-status-list__label"><span class="master-status-dot <?= $item['classe'] ?>" aria-hidden="true"></span><?= $item['label'] ?></span>
+            <strong><?= $item['total'] ?></strong>
+          </li>
+        <?php endforeach; ?>
+      </ul>
+    </article>
 
-      <!-- Status breakdown -->
-      <section class="bg-white rounded-xl border border-slate-200 p-6">
-        <h2 class="text-sm font-semibold text-slate-900 mb-4">Distribuição por status</h2>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div class="flex items-center gap-3">
-            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
-            <div>
-              <p class="text-sm font-medium text-slate-800"><?= $ativas ?></p>
-              <p class="text-xs text-slate-400">Ativas</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-3">
-            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
-            <div>
-              <p class="text-sm font-medium text-slate-800"><?= $atrasadas ?></p>
-              <p class="text-xs text-slate-400">Atrasadas</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-3">
-            <span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>
-            <div>
-              <p class="text-sm font-medium text-slate-800"><?= $suspensas ?></p>
-              <p class="text-xs text-slate-400">Suspensas</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-3">
-            <span class="w-2.5 h-2.5 rounded-full bg-red-500"></span>
-            <div>
-              <p class="text-sm font-medium text-slate-800"><?= $canceladas ?></p>
-              <p class="text-xs text-slate-400">Canceladas</p>
-            </div>
-          </div>
+    <article class="master-dashboard-card master-recent-card">
+      <header class="master-dashboard-card__header">
+        <div>
+          <p class="dashboard-eyebrow">Atividade</p>
+          <h2>Empresas recentes</h2>
         </div>
-      </section>
-
-      <!-- Últimas empresas -->
-      <section class="bg-white rounded-xl border border-slate-200 overflow-hidden">
-        <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-          <h2 class="text-sm font-semibold text-slate-900">Empresas recentes</h2>
-          <a href="/master/empresas.php" class="text-xs font-medium text-indigo-600 hover:text-indigo-700">Ver todas →</a>
-        </div>
-
-        <?php if (empty($ultimasEmpresas)): ?>
-          <p class="text-sm text-slate-400 px-6 py-8 text-center">Nenhuma empresa cadastrada ainda.</p>
-        <?php else: ?>
-          <table class="w-full text-sm">
+        <a href="/master/empresas.php" class="master-dashboard-card__link">Ver todas</a>
+      </header>
+      <?php if (empty($ultimasEmpresas)): ?>
+        <p class="master-empty-state">Nenhuma empresa cadastrada ainda.</p>
+      <?php else: ?>
+        <div class="master-recent-table-scroll">
+          <table class="master-recent-table">
             <thead>
-              <tr class="text-left text-slate-400 bg-slate-50 border-b border-slate-200">
-                <th class="py-3 px-6 font-medium">Empresa</th>
-                <th class="py-3 px-6 font-medium">Plano</th>
-                <th class="py-3 px-6 font-medium">Mensalidade</th>
-                <th class="py-3 px-6 font-medium">Status</th>
-                <th class="py-3 px-6 font-medium">Cadastrada em</th>
+              <tr>
+                <th scope="col">Empresa</th>
+                <th scope="col">Plano</th>
+                <th scope="col">Mensalidade</th>
+                <th scope="col">Status</th>
+                <th scope="col">Cadastro</th>
               </tr>
             </thead>
             <tbody>
               <?php foreach ($ultimasEmpresas as $e): ?>
-                <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50/60 transition">
-                  <td class="py-3 px-6 font-medium text-slate-800"><?= htmlspecialchars($e['nome_fantasia']) ?></td>
-                  <td class="py-3 px-6 text-slate-500"><?= htmlspecialchars($e['plano'] ?? '—') ?></td>
-                  <td class="py-3 px-6 text-slate-500"><?= moeda($e['valor_mensalidade'] !== null ? (float) $e['valor_mensalidade'] : null) ?></td>
-                  <td class="py-3 px-6"><?= badge($e['status_mensalidade']) ?></td>
-                  <td class="py-3 px-6 text-slate-400"><?= date('d/m/Y', strtotime($e['criado_em'])) ?></td>
+                <tr>
+                  <td class="master-recent-table__company"><?= htmlspecialchars($e['nome_fantasia'], ENT_QUOTES, 'UTF-8') ?></td>
+                  <td><?= htmlspecialchars($e['plano'] ?? '—', ENT_QUOTES, 'UTF-8') ?></td>
+                  <td><?= moeda($e['valor_mensalidade'] !== null ? (float) $e['valor_mensalidade'] : null) ?></td>
+                  <td><?= badge($e['status_mensalidade']) ?></td>
+                  <td><?= date('d/m/Y', strtotime($e['criado_em'])) ?></td>
                 </tr>
               <?php endforeach; ?>
             </tbody>
           </table>
-        <?php endif; ?>
-      </section>
-
-    </main>
+        </div>
+      <?php endif; ?>
+    </article>
+  </section>
+</main>
 
 </body>
 </html>

@@ -171,7 +171,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'gerar_b
 
                 header('Content-Type: application/json; charset=utf-8');
                 header(
-                    'Content-Disposition: attachment; filename="agendaai-backup-empresa-'
+                    'Content-Disposition: attachment; filename="uply-backup-empresa-'
                     . $backupCompanyId . '-' . gmdate('Ymd-His') . '.json"'
                 );
                 header('Cache-Control: no-store, private, max-age=0, must-revalidate');

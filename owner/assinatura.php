@@ -26,11 +26,11 @@ $ativa = empresaTemAcessoAtivo($companyId);
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/assets/img/favicon.png"><title>Acesso da assinatura · AgendAÍ</title><script src="https://cdn.tailwindcss.com"></script><link rel="stylesheet" href="/assets/css/lux-theme.css"><style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/assets/img/favicon.png"><title>Acesso da assinatura · UPLY</title><script src="https://cdn.tailwindcss.com"></script><link rel="stylesheet" href="/assets/css/lux-theme.css"><style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style></head>
 <body class="app-theme app-auth flex min-h-screen items-center justify-center bg-slate-50 p-4 text-slate-800">
 <main class="w-full max-w-lg rounded-2xl border bg-white p-6 shadow-sm sm:p-8">
   <div class="mb-2">
-    <img class="auth-brand__logo" src="/assets/img/logo.png" alt="AgendAÍ">
+    <img class="auth-brand__logo" src="/assets/img/logo.png" alt="UPLY">
     <p class="mt-2 text-sm font-semibold text-sky-800"><?= htmlspecialchars($empresa['nome_fantasia'], ENT_QUOTES, 'UTF-8') ?></p>
   </div>
   <h1 class="mt-2 text-xl font-bold"><?= $ativa ? 'Assinatura ativa' : 'Acesso indisponível' ?></h1>

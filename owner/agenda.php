@@ -863,7 +863,7 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="/assets/img/favicon.png">
-<title>Agenda</title>
+<title>Agenda · UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
 <style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>

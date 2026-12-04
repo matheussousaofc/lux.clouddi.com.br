@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1:3306
--- Tempo de geração: 12/11/2026 às 20:13
+-- Tempo de geração: 04/12/2026 às 19:47
 -- Versão do servidor: 11.8.9-MariaDB-log
 -- Versão do PHP: 7.2.34
 
@@ -44,8 +44,46 @@ CREATE TABLE `agendamentos` (
   `atualizado_por_id` int(11) DEFAULT NULL,
   `atualizado_por_nome` varchar(150) DEFAULT NULL,
   `atualizado_em` datetime DEFAULT NULL,
-  `criado_em` timestamp NOT NULL DEFAULT current_timestamp()
+  `criado_em` timestamp NOT NULL DEFAULT current_timestamp(),
+  `recurrence_id` int(11) DEFAULT NULL,
+  `encaixe_forcado` tinyint(1) NOT NULL DEFAULT 0
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `agendamento_servicos`
+--
+
+CREATE TABLE `agendamento_servicos` (
+  `id` int(11) NOT NULL,
+  `agendamento_id` int(11) NOT NULL,
+  `servico_id` int(11) NOT NULL,
+  `profissional_id` int(11) NOT NULL,
+  `ordem` smallint(5) UNSIGNED NOT NULL DEFAULT 1,
+  `duracao_min` int(11) NOT NULL,
+  `valor` decimal(10,2) NOT NULL,
+  `data_hora_inicio` datetime NOT NULL,
+  `data_hora_fim` datetime NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `agenda_bloqueios`
+--
+
+CREATE TABLE `agenda_bloqueios` (
+  `id` int(11) NOT NULL,
+  `company_id` int(11) NOT NULL,
+  `profissional_id` int(11) DEFAULT NULL,
+  `data_hora_inicio` datetime NOT NULL,
+  `data_hora_fim` datetime NOT NULL,
+  `motivo` varchar(255) DEFAULT NULL,
+  `criado_por_tipo` enum('owner','profissional') NOT NULL,
+  `criado_por_id` int(11) NOT NULL,
+  `criado_em` datetime NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -64,6 +102,23 @@ CREATE TABLE `appointments` (
   `valor` decimal(10,2) NOT NULL,
   `status` enum('confirmado','cancelado','realizado') DEFAULT 'confirmado',
   `criado_em` datetime DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `appointment_recurrences`
+--
+
+CREATE TABLE `appointment_recurrences` (
+  `id` int(11) NOT NULL,
+  `company_id` int(11) NOT NULL,
+  `frequencia` enum('diaria','semanal','quinzenal','mensal') NOT NULL,
+  `data_inicio` date NOT NULL,
+  `data_fim` date NOT NULL,
+  `criado_por_tipo` enum('owner','profissional') NOT NULL,
+  `criado_por_id` int(11) NOT NULL,
+  `criado_em` datetime NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
@@ -170,6 +225,59 @@ CREATE TABLE `clients` (
 -- --------------------------------------------------------
 
 --
+-- Estrutura para tabela `comandas`
+--
+
+CREATE TABLE `comandas` (
+  `id` int(11) NOT NULL,
+  `company_id` int(11) NOT NULL,
+  `cliente_id` int(11) NOT NULL,
+  `status` enum('aberta','finalizada','cancelada') NOT NULL DEFAULT 'aberta',
+  `total` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `aberta_em` datetime NOT NULL DEFAULT current_timestamp(),
+  `finalizada_em` datetime DEFAULT NULL,
+  `criada_por_tipo` enum('owner','profissional') NOT NULL,
+  `criada_por_id` int(11) NOT NULL,
+  `criada_por_nome` varchar(150) NOT NULL,
+  `observacao` varchar(255) DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `comanda_itens`
+--
+
+CREATE TABLE `comanda_itens` (
+  `id` int(11) NOT NULL,
+  `comanda_id` int(11) NOT NULL,
+  `agendamento_id` int(11) DEFAULT NULL,
+  `servico_id` int(11) DEFAULT NULL,
+  `descricao` varchar(255) NOT NULL,
+  `quantidade` decimal(8,2) NOT NULL DEFAULT 1.00,
+  `valor_unitario` decimal(10,2) NOT NULL,
+  `total` decimal(10,2) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `comanda_pagamentos`
+--
+
+CREATE TABLE `comanda_pagamentos` (
+  `id` int(11) NOT NULL,
+  `comanda_id` int(11) NOT NULL,
+  `forma_pagamento` enum('dinheiro','cartao_debito','cartao_credito','pix','outro') NOT NULL,
+  `valor` decimal(10,2) NOT NULL,
+  `recebido_em` datetime NOT NULL DEFAULT current_timestamp(),
+  `recebido_por` int(11) NOT NULL,
+  `cash_transaction_id` int(11) DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Estrutura para tabela `companies`
 --
 
@@ -190,13 +298,6 @@ CREATE TABLE `companies` (
   `ativo` tinyint(1) DEFAULT 1
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
---
--- Despejando dados para a tabela `companies`
---
-
-INSERT INTO `companies` (`id`, `nome_fantasia`, `slug`, `razao_social`, `telefone`, `email_contato`, `foto`, `cpf`, `status_mensalidade`, `plano`, `valor_mensalidade`, `dia_vencimento`, `criado_em`, `ativo`) VALUES
-(1, 'Teste', NULL, 'Empresa teste', '38999148001', 'devmatheussousa@gmail.com', NULL, NULL, 'ativa', 'Mensal', 100.00, 10, '2026-11-11 14:45:44', 1);
-
 -- --------------------------------------------------------
 
 --
@@ -206,15 +307,32 @@ INSERT INTO `companies` (`id`, `nome_fantasia`, `slug`, `razao_social`, `telefon
 CREATE TABLE `company_settings` (
   `company_id` int(11) NOT NULL,
   `intervalo_agendamento_min` int(11) NOT NULL DEFAULT 30,
-  `antecedencia_minima_min` int(11) NOT NULL DEFAULT 0
+  `antecedencia_minima_min` int(11) NOT NULL DEFAULT 0,
+  `email_notificacoes` varchar(160) DEFAULT NULL,
+  `whatsapp_notificacoes` varchar(20) DEFAULT NULL,
+  `cor_primaria` varchar(9) NOT NULL DEFAULT '#7c3aed'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- --------------------------------------------------------
+
 --
--- Despejando dados para a tabela `company_settings`
+-- Estrutura para tabela `company_subscriptions`
 --
 
-INSERT INTO `company_settings` (`company_id`, `intervalo_agendamento_min`, `antecedencia_minima_min`) VALUES
-(1, 30, 0);
+CREATE TABLE `company_subscriptions` (
+  `id` int(11) NOT NULL,
+  `company_id` int(11) NOT NULL,
+  `plan_id` int(11) NOT NULL,
+  `status` enum('pendente','ativa','atrasada','suspensa','cancelada') NOT NULL DEFAULT 'pendente',
+  `provedor` varchar(40) DEFAULT NULL,
+  `id_cliente_provedor` varchar(160) DEFAULT NULL,
+  `id_assinatura_provedor` varchar(160) DEFAULT NULL,
+  `inicio_vigencia` date DEFAULT NULL,
+  `proxima_cobranca` date DEFAULT NULL,
+  `cancelada_em` datetime DEFAULT NULL,
+  `criado_em` datetime NOT NULL DEFAULT current_timestamp(),
+  `atualizado_em` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -229,13 +347,6 @@ CREATE TABLE `master_users` (
   `senha_hash` varchar(255) NOT NULL,
   `criado_em` datetime DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
---
--- Despejando dados para a tabela `master_users`
---
-
-INSERT INTO `master_users` (`id`, `nome`, `email`, `senha_hash`, `criado_em`) VALUES
-(1, 'Matheus Sousa', 'devmatheussousa@gmail.com', '$2y$10$zUxfXNCWqhdNQbZ4SxASauc2CtynY/IXVI62mnY/6CmfraGyXfvvC', '2026-11-11 14:31:20');
 
 -- --------------------------------------------------------
 
@@ -252,13 +363,6 @@ CREATE TABLE `owner_users` (
   `ativo` tinyint(1) DEFAULT 1,
   `criado_em` datetime DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
---
--- Despejando dados para a tabela `owner_users`
---
-
-INSERT INTO `owner_users` (`id`, `company_id`, `nome`, `email`, `senha_hash`, `ativo`, `criado_em`) VALUES
-(1, 1, 'Matheus Sousa', 'devmatheussousa@gmail.com', '$2y$10$J0zBCPQ0ZaFsB3VsUSPLeO4RJ.urYZExkT2/G4Q4HZqM7BCptp8nS', 1, '2026-11-11 14:45:44');
 
 -- --------------------------------------------------------
 
@@ -306,7 +410,20 @@ CREATE TABLE `profissionais` (
   `endereco` varchar(255) DEFAULT NULL,
   `foto_url` varchar(255) DEFAULT NULL,
   `observacoes` text DEFAULT NULL,
-  `criado_em` timestamp NOT NULL DEFAULT current_timestamp()
+  `criado_em` timestamp NOT NULL DEFAULT current_timestamp(),
+  `nome_social` varchar(150) DEFAULT NULL,
+  `rg` varchar(30) DEFAULT NULL,
+  `data_nascimento` date DEFAULT NULL,
+  `cargo` varchar(80) DEFAULT NULL,
+  `especialidades` text DEFAULT NULL,
+  `descricao` text DEFAULT NULL,
+  `pode_ser_assistente` tinyint(1) NOT NULL DEFAULT 0,
+  `possui_agenda` tinyint(1) NOT NULL DEFAULT 1,
+  `aparece_agendamento_online` tinyint(1) NOT NULL DEFAULT 1,
+  `cor_agenda` varchar(9) NOT NULL DEFAULT '#8b5cf6',
+  `intervalo_agendamento_min` smallint(5) UNSIGNED NOT NULL DEFAULT 30,
+  `ordem_agenda` int(11) NOT NULL DEFAULT 0,
+  `comissao_percentual` decimal(5,2) NOT NULL DEFAULT 0.00
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
 
 -- --------------------------------------------------------
@@ -322,6 +439,18 @@ CREATE TABLE `profissional_disponibilidade` (
   `hora_inicio` time NOT NULL,
   `hora_fim` time NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_uca1400_ai_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `profissional_servicos`
+--
+
+CREATE TABLE `profissional_servicos` (
+  `profissional_id` int(11) NOT NULL,
+  `servico_id` int(11) NOT NULL,
+  `comissao_percentual` decimal(5,2) NOT NULL DEFAULT 0.00
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- --------------------------------------------------------
 
@@ -356,6 +485,39 @@ CREATE TABLE `servicos` (
   `criado_em` timestamp NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `subscription_events`
+--
+
+CREATE TABLE `subscription_events` (
+  `id` int(11) NOT NULL,
+  `subscription_id` int(11) NOT NULL,
+  `tipo_evento` varchar(80) NOT NULL,
+  `status_anterior` varchar(20) DEFAULT NULL,
+  `status_novo` varchar(20) DEFAULT NULL,
+  `referencia_provedor` varchar(160) DEFAULT NULL,
+  `criado_em` datetime NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
+-- Estrutura para tabela `subscription_plans`
+--
+
+CREATE TABLE `subscription_plans` (
+  `id` int(11) NOT NULL,
+  `nome` varchar(80) NOT NULL,
+  `descricao` varchar(255) DEFAULT NULL,
+  `valor_mensal` decimal(10,2) NOT NULL,
+  `limite_profissionais` smallint(5) UNSIGNED DEFAULT NULL,
+  `ativo` tinyint(1) NOT NULL DEFAULT 1,
+  `criado_em` datetime NOT NULL DEFAULT current_timestamp(),
+  `atualizado_em` datetime DEFAULT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 --
 -- Índices para tabelas despejadas
 --
@@ -368,7 +530,25 @@ ALTER TABLE `agendamentos`
   ADD KEY `fk_agendamentos_company` (`company_id`),
   ADD KEY `fk_agendamentos_servico` (`servico_id`),
   ADD KEY `fk_agendamentos_cliente` (`cliente_id`),
-  ADD KEY `idx_profissional_horario` (`profissional_id`,`data_hora_inicio`,`data_hora_fim`);
+  ADD KEY `idx_profissional_horario` (`profissional_id`,`data_hora_inicio`,`data_hora_fim`),
+  ADD KEY `fk_agendamentos_recurrence` (`recurrence_id`);
+
+--
+-- Índices de tabela `agendamento_servicos`
+--
+ALTER TABLE `agendamento_servicos`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_agendamento_servicos_agendamento` (`agendamento_id`,`ordem`),
+  ADD KEY `idx_agendamento_servicos_profissional_horario` (`profissional_id`,`data_hora_inicio`,`data_hora_fim`),
+  ADD KEY `fk_agendamento_servicos_servico` (`servico_id`);
+
+--
+-- Índices de tabela `agenda_bloqueios`
+--
+ALTER TABLE `agenda_bloqueios`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_agenda_bloqueios_company_periodo` (`company_id`,`data_hora_inicio`,`data_hora_fim`),
+  ADD KEY `idx_agenda_bloqueios_profissional` (`profissional_id`,`data_hora_inicio`,`data_hora_fim`);
 
 --
 -- Índices de tabela `appointments`
@@ -379,6 +559,13 @@ ALTER TABLE `appointments`
   ADD KEY `client_id` (`client_id`),
   ADD KEY `service_id` (`service_id`),
   ADD KEY `professional_id` (`professional_id`);
+
+--
+-- Índices de tabela `appointment_recurrences`
+--
+ALTER TABLE `appointment_recurrences`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_appointment_recurrences_company` (`company_id`);
 
 --
 -- Índices de tabela `blocked_slots`
@@ -428,6 +615,31 @@ ALTER TABLE `clients`
   ADD KEY `company_id` (`company_id`);
 
 --
+-- Índices de tabela `comandas`
+--
+ALTER TABLE `comandas`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_comandas_company_status` (`company_id`,`status`,`aberta_em`),
+  ADD KEY `idx_comandas_cliente` (`cliente_id`);
+
+--
+-- Índices de tabela `comanda_itens`
+--
+ALTER TABLE `comanda_itens`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_comanda_itens_comanda` (`comanda_id`),
+  ADD KEY `idx_comanda_itens_agendamento` (`agendamento_id`),
+  ADD KEY `fk_comanda_itens_servico` (`servico_id`);
+
+--
+-- Índices de tabela `comanda_pagamentos`
+--
+ALTER TABLE `comanda_pagamentos`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_comanda_pagamentos_cash_transaction_id` (`cash_transaction_id`),
+  ADD KEY `idx_comanda_pagamentos_comanda` (`comanda_id`);
+
+--
 -- Índices de tabela `companies`
 --
 ALTER TABLE `companies`
@@ -439,6 +651,14 @@ ALTER TABLE `companies`
 --
 ALTER TABLE `company_settings`
   ADD PRIMARY KEY (`company_id`);
+
+--
+-- Índices de tabela `company_subscriptions`
+--
+ALTER TABLE `company_subscriptions`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_company_subscriptions_company` (`company_id`),
+  ADD KEY `idx_company_subscriptions_plan` (`plan_id`);
 
 --
 -- Índices de tabela `master_users`
@@ -484,6 +704,13 @@ ALTER TABLE `profissional_disponibilidade`
   ADD KEY `fk_disponibilidade_profissional` (`profissional_id`);
 
 --
+-- Índices de tabela `profissional_servicos`
+--
+ALTER TABLE `profissional_servicos`
+  ADD PRIMARY KEY (`profissional_id`,`servico_id`),
+  ADD KEY `idx_profissional_servicos_servico` (`servico_id`);
+
+--
 -- Índices de tabela `services`
 --
 ALTER TABLE `services`
@@ -498,6 +725,20 @@ ALTER TABLE `servicos`
   ADD KEY `company_id` (`company_id`);
 
 --
+-- Índices de tabela `subscription_events`
+--
+ALTER TABLE `subscription_events`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_subscription_events_subscription` (`subscription_id`,`criado_em`);
+
+--
+-- Índices de tabela `subscription_plans`
+--
+ALTER TABLE `subscription_plans`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_subscription_plans_nome` (`nome`);
+
+--
 -- AUTO_INCREMENT para tabelas despejadas
 --
 
@@ -508,9 +749,27 @@ ALTER TABLE `agendamentos`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT de tabela `agendamento_servicos`
+--
+ALTER TABLE `agendamento_servicos`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT de tabela `agenda_bloqueios`
+--
+ALTER TABLE `agenda_bloqueios`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT de tabela `appointments`
 --
 ALTER TABLE `appointments`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT de tabela `appointment_recurrences`
+--
+ALTER TABLE `appointment_recurrences`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
@@ -550,22 +809,46 @@ ALTER TABLE `clients`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT de tabela `comandas`
+--
+ALTER TABLE `comandas`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT de tabela `comanda_itens`
+--
+ALTER TABLE `comanda_itens`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT de tabela `comanda_pagamentos`
+--
+ALTER TABLE `comanda_pagamentos`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
 -- AUTO_INCREMENT de tabela `companies`
 --
 ALTER TABLE `companies`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT de tabela `company_subscriptions`
+--
+ALTER TABLE `company_subscriptions`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT de tabela `master_users`
 --
 ALTER TABLE `master_users`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT de tabela `owner_users`
 --
 ALTER TABLE `owner_users`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=2;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
 -- AUTO_INCREMENT de tabela `professionals`
@@ -598,6 +881,18 @@ ALTER TABLE `servicos`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
+-- AUTO_INCREMENT de tabela `subscription_events`
+--
+ALTER TABLE `subscription_events`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
+-- AUTO_INCREMENT de tabela `subscription_plans`
+--
+ALTER TABLE `subscription_plans`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+--
 -- Restrições para tabelas despejadas
 --
 
@@ -608,7 +903,23 @@ ALTER TABLE `agendamentos`
   ADD CONSTRAINT `fk_agendamentos_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `clientes` (`id`) ON DELETE CASCADE,
   ADD CONSTRAINT `fk_agendamentos_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE,
   ADD CONSTRAINT `fk_agendamentos_profissional` FOREIGN KEY (`profissional_id`) REFERENCES `profissionais` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_agendamentos_recurrence` FOREIGN KEY (`recurrence_id`) REFERENCES `appointment_recurrences` (`id`),
   ADD CONSTRAINT `fk_agendamentos_servico` FOREIGN KEY (`servico_id`) REFERENCES `servicos` (`id`) ON DELETE CASCADE;
+
+--
+-- Restrições para tabelas `agendamento_servicos`
+--
+ALTER TABLE `agendamento_servicos`
+  ADD CONSTRAINT `fk_agendamento_servicos_agendamento` FOREIGN KEY (`agendamento_id`) REFERENCES `agendamentos` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_agendamento_servicos_profissional` FOREIGN KEY (`profissional_id`) REFERENCES `profissionais` (`id`),
+  ADD CONSTRAINT `fk_agendamento_servicos_servico` FOREIGN KEY (`servico_id`) REFERENCES `servicos` (`id`);
+
+--
+-- Restrições para tabelas `agenda_bloqueios`
+--
+ALTER TABLE `agenda_bloqueios`
+  ADD CONSTRAINT `fk_agenda_bloqueios_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`),
+  ADD CONSTRAINT `fk_agenda_bloqueios_profissional` FOREIGN KEY (`profissional_id`) REFERENCES `profissionais` (`id`);
 
 --
 -- Restrições para tabelas `appointments`
@@ -618,6 +929,12 @@ ALTER TABLE `appointments`
   ADD CONSTRAINT `appointments_ibfk_2` FOREIGN KEY (`client_id`) REFERENCES `clients` (`id`),
   ADD CONSTRAINT `appointments_ibfk_3` FOREIGN KEY (`service_id`) REFERENCES `services` (`id`),
   ADD CONSTRAINT `appointments_ibfk_4` FOREIGN KEY (`professional_id`) REFERENCES `professionals` (`id`);
+
+--
+-- Restrições para tabelas `appointment_recurrences`
+--
+ALTER TABLE `appointment_recurrences`
+  ADD CONSTRAINT `fk_appointment_recurrences_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`);
 
 --
 -- Restrições para tabelas `blocked_slots`
@@ -661,10 +978,39 @@ ALTER TABLE `clients`
   ADD CONSTRAINT `clients_ibfk_1` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`);
 
 --
+-- Restrições para tabelas `comandas`
+--
+ALTER TABLE `comandas`
+  ADD CONSTRAINT `fk_comandas_cliente` FOREIGN KEY (`cliente_id`) REFERENCES `clientes` (`id`),
+  ADD CONSTRAINT `fk_comandas_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`);
+
+--
+-- Restrições para tabelas `comanda_itens`
+--
+ALTER TABLE `comanda_itens`
+  ADD CONSTRAINT `fk_comanda_itens_agendamento` FOREIGN KEY (`agendamento_id`) REFERENCES `agendamentos` (`id`),
+  ADD CONSTRAINT `fk_comanda_itens_comanda` FOREIGN KEY (`comanda_id`) REFERENCES `comandas` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_comanda_itens_servico` FOREIGN KEY (`servico_id`) REFERENCES `servicos` (`id`);
+
+--
+-- Restrições para tabelas `comanda_pagamentos`
+--
+ALTER TABLE `comanda_pagamentos`
+  ADD CONSTRAINT `fk_comanda_pagamentos_cash_transaction` FOREIGN KEY (`cash_transaction_id`) REFERENCES `cash_transactions` (`id`),
+  ADD CONSTRAINT `fk_comanda_pagamentos_comanda` FOREIGN KEY (`comanda_id`) REFERENCES `comandas` (`id`);
+
+--
 -- Restrições para tabelas `company_settings`
 --
 ALTER TABLE `company_settings`
   ADD CONSTRAINT `company_settings_ibfk_1` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`);
+
+--
+-- Restrições para tabelas `company_subscriptions`
+--
+ALTER TABLE `company_subscriptions`
+  ADD CONSTRAINT `fk_company_subscriptions_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`),
+  ADD CONSTRAINT `fk_company_subscriptions_plan` FOREIGN KEY (`plan_id`) REFERENCES `subscription_plans` (`id`);
 
 --
 -- Restrições para tabelas `owner_users`
@@ -698,6 +1044,13 @@ ALTER TABLE `profissional_disponibilidade`
   ADD CONSTRAINT `fk_disponibilidade_profissional` FOREIGN KEY (`profissional_id`) REFERENCES `profissionais` (`id`) ON DELETE CASCADE;
 
 --
+-- Restrições para tabelas `profissional_servicos`
+--
+ALTER TABLE `profissional_servicos`
+  ADD CONSTRAINT `fk_profissional_servicos_profissional` FOREIGN KEY (`profissional_id`) REFERENCES `profissionais` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_profissional_servicos_servico` FOREIGN KEY (`servico_id`) REFERENCES `servicos` (`id`);
+
+--
 -- Restrições para tabelas `services`
 --
 ALTER TABLE `services`
@@ -708,6 +1061,12 @@ ALTER TABLE `services`
 --
 ALTER TABLE `servicos`
   ADD CONSTRAINT `servicos_ibfk_1` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE;
+
+--
+-- Restrições para tabelas `subscription_events`
+--
+ALTER TABLE `subscription_events`
+  ADD CONSTRAINT `fk_subscription_events_subscription` FOREIGN KEY (`subscription_id`) REFERENCES `company_subscriptions` (`id`);
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

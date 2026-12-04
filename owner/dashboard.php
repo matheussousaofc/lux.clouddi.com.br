@@ -273,7 +273,7 @@ $percentualConfiguracao = (int) round($passosConfiguracaoConcluidos / count($pas
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" type="image/png" href="/assets/img/favicon.png">
-<title>Início · AgendAÍ</title>
+<title>Início · UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
   body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }

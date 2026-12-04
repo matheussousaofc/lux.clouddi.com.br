@@ -3,11 +3,26 @@ $masterNome = trim((string) ($_SESSION['nome'] ?? ''));
 $masterCurrentPage = (string) ($masterCurrentPage ?? '');
 $masterPageTitle = (string) ($masterPageTitle ?? 'Painel Master');
 $masterPageSubtitle = (string) ($masterPageSubtitle ?? '');
-$masterLinks = [
-    ['dashboard', 'Visão geral', '/master/dashboard.php'],
-    ['empresas', 'Empresas', '/master/empresas.php'],
-    ['assinaturas', 'Planos e assinaturas', '/master/assinaturas.php'],
-    ['servicos', 'Serviços', '/master/servicos.php'],
+$masterMenuGroups = [
+    [
+        'label' => 'Painel',
+        'items' => [
+            ['dashboard', 'Visão geral', '/master/dashboard.php'],
+        ],
+    ],
+    [
+        'label' => 'Gestão',
+        'items' => [
+            ['empresas', 'Empresas', '/master/empresas.php'],
+            ['servicos', 'Serviços', '/master/servicos.php'],
+        ],
+    ],
+    [
+        'label' => 'Comercial',
+        'items' => [
+            ['assinaturas', 'Planos e assinaturas', '/master/assinaturas.php'],
+        ],
+    ],
 ];
 $masterIcons = [
     'dashboard' => '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
@@ -19,8 +34,8 @@ $masterIcons = [
 <header class="app-shell-header app-master-shell-header">
   <div class="app-shell-header__top">
     <div class="app-shell-header__brand-row">
-      <a class="app-shell-brand" href="/master/dashboard.php" aria-label="AgendAÍ — painel Master">
-        <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="AgendAÍ">
+      <a class="app-shell-brand" href="/master/dashboard.php" aria-label="UPLY — painel Master">
+        <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="UPLY">
       </a>
       <button class="app-shell-menu-toggle" type="button" aria-controls="appShellDrawer" aria-expanded="false" aria-label="Abrir menu">
         <svg class="app-shell-menu-toggle__open" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -36,16 +51,18 @@ $masterIcons = [
     </div>
   </div>
   <div class="app-shell-drawer" id="appShellDrawer">
-    <a class="app-shell-brand app-shell-drawer__brand" href="/master/dashboard.php" aria-label="AgendAÍ — painel Master">
-      <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="AgendAÍ">
+    <a class="app-shell-brand app-shell-drawer__brand" href="/master/dashboard.php" aria-label="UPLY — painel Master">
+      <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="UPLY">
     </a>
-    <span class="app-shell-nav__label">Administração</span>
     <nav class="app-shell-nav" aria-label="Navegação Master">
-      <?php foreach ($masterLinks as [$id, $label, $href]): ?>
-        <a href="<?= htmlspecialchars($href, ENT_QUOTES, 'UTF-8') ?>"<?= $masterCurrentPage === $id ? ' aria-current="page"' : '' ?>>
+    <?php foreach ($masterMenuGroups as $grupo): ?>
+      <span class="app-shell-nav__section"><?= htmlspecialchars($grupo['label'], ENT_QUOTES, 'UTF-8') ?></span>
+      <?php foreach ($grupo['items'] as [$id, $label, $href]): ?>
+        <a class="app-shell-nav__item" href="<?= htmlspecialchars($href, ENT_QUOTES, 'UTF-8') ?>"<?= $masterCurrentPage === $id ? ' aria-current="page"' : '' ?>>
           <svg class="app-shell-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><?= $masterIcons[$id] ?? '' ?></svg>
           <span><?= htmlspecialchars($label, ENT_QUOTES, 'UTF-8') ?></span>
         </a>
+      <?php endforeach; ?>
       <?php endforeach; ?>
     </nav>
     <div class="app-shell-account">

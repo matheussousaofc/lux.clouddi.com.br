@@ -40,7 +40,7 @@ function carregarConfiguracaoLocal(): array
             return $configuracao;
         }
 
-        error_log('O arquivo de configuração local do Lux ERP deve retornar um array.');
+        error_log('O arquivo de configuração local do UPLY deve retornar um array.');
     }
 
     return [];

@@ -73,7 +73,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $sucesso = 'Contatos de notificação salvos. O envio automático exige integração externa.';
         }
     } elseif ($acao === 'personalizacao') {
-        $erro = 'A cor de destaque do AgendAÍ é fixa para todo o sistema.';
+        $erro = 'A cor de destaque do UPLY é fixa para todo o sistema.';
     } elseif ($acao === 'horarios') {
         $dias = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
         $horariosInvalidos = false;

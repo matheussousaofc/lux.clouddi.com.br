@@ -1,4 +1,4 @@
-# Lux ERP
+# UPLY
 
 ## Configuração
 

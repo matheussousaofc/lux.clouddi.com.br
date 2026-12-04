@@ -102,8 +102,8 @@ if ($appEhOwner) {
 <header class="app-shell-header">
   <div class="app-shell-header__top">
     <div class="app-shell-header__brand-row">
-      <a class="app-shell-brand" href="/owner/dashboard.php" aria-label="AgendAÍ — início">
-        <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="AgendAÍ">
+      <a class="app-shell-brand" href="/owner/dashboard.php" aria-label="UPLY — início">
+        <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="UPLY">
       </a>
       <button class="app-shell-menu-toggle" type="button" aria-controls="appShellDrawer" aria-expanded="false" aria-label="Abrir menu">
         <svg class="app-shell-menu-toggle__open" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -115,8 +115,8 @@ if ($appEhOwner) {
     <?php endif; ?>
   </div>
   <div class="app-shell-drawer" id="appShellDrawer">
-    <a class="app-shell-brand app-shell-drawer__brand" href="/owner/dashboard.php" aria-label="AgendAÍ — início">
-      <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="AgendAÍ">
+    <a class="app-shell-brand app-shell-drawer__brand" href="/owner/dashboard.php" aria-label="UPLY — início">
+      <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="UPLY">
     </a>
     <nav class="app-shell-nav" aria-label="Navegação principal">
       <?php foreach ($appMenuGroups as $grupo): ?>
