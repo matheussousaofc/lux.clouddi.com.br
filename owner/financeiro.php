@@ -97,7 +97,7 @@ if ($imprimirId) {
     $stmt->execute([$imprimirId]);
     $pagamentosImpressao = $stmt->fetchAll();
     ?>
-    <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Comanda #<?= (int) $linhas[0]['id'] ?></title>
+    <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/assets/img/favicon.png"><title>Comanda #<?= (int) $linhas[0]['id'] ?></title>
     <style>body{font:14px Arial,sans-serif;max-width:620px;margin:32px auto;color:#222}h1{font-size:20px}.linha{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:8px 0}.total{font-weight:bold;font-size:18px;margin-top:12px;text-align:right}.acoes{margin:20px 0}@media print{.acoes{display:none}body{margin:0 auto}}</style></head>
     <body><div class="acoes"><button onclick="window.print()">Imprimir / salvar PDF</button></div><h1>Comanda #<?= (int) $linhas[0]['id'] ?></h1>
     <p>Cliente: <?= h($linhas[0]['cliente_nome']) ?><br>WhatsApp: <?= h($linhas[0]['whatsapp']) ?><br>Aberta em: <?= h($linhas[0]['aberta_em']) ?></p>
@@ -720,6 +720,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'csv') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png">
 <title>Financeiro · Caixa e comandas</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">

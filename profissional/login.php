@@ -57,6 +57,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png">
 <title>Login do profissional · AgendAÍ</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
@@ -65,8 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 <div class="bg-white rounded-xl shadow p-8 w-full max-w-sm">
   <a class="auth-brand" href="/" aria-label="AgendAÍ — página inicial">
-    <span class="auth-brand-mark" aria-hidden="true">A</span>
-    <span>Agend<span class="auth-brand-dot">AÍ</span></span>
+    <img class="auth-brand__logo" src="/assets/img/logo.png" alt="AgendAÍ">
   </a>
   <h1 class="text-lg font-bold text-gray-800 mb-1">Acesso do profissional</h1>
   <p class="text-sm text-gray-500 mb-6">Entre com o e-mail e senha cadastrados pelo seu responsável.</p>

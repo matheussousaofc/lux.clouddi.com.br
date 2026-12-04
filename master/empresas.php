@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/company_backup.php';
 exigirMaster();
 
 $pdo = getDB();
@@ -144,6 +145,60 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualiz
     }
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'gerar_backup') {
+    $rawCompanyId = $_POST['company_id'] ?? '';
+    $validatedCompanyId = is_string($rawCompanyId)
+        ? filter_var($rawCompanyId, FILTER_VALIDATE_INT)
+        : false;
+    $backupCompanyId = $validatedCompanyId === false ? 0 : (int) $validatedCompanyId;
+
+    if ($backupCompanyId < 1) {
+        $erro = 'Selecione uma empresa válida para gerar o backup.';
+    } else {
+        $stream = fopen('php://temp/maxmemory:2097152', 'w+b');
+        if ($stream === false) {
+            $erro = 'Não foi possível preparar o arquivo de backup. Tente novamente.';
+        } else {
+            try {
+                $pdo->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+                $pdo->beginTransaction();
+                escreverBackupEmpresaJson($pdo, $backupCompanyId, $stream);
+                $pdo->commit();
+
+                if (!rewind($stream)) {
+                    throw new RuntimeException('Não foi possível ler o arquivo de backup temporário.');
+                }
+
+                header('Content-Type: application/json; charset=utf-8');
+                header(
+                    'Content-Disposition: attachment; filename="agendaai-backup-empresa-'
+                    . $backupCompanyId . '-' . gmdate('Ymd-His') . '.json"'
+                );
+                header('Cache-Control: no-store, private, max-age=0, must-revalidate');
+                header('Pragma: no-cache');
+                header('Expires: 0');
+                header('X-Content-Type-Options: nosniff');
+                fpassthru($stream);
+                fclose($stream);
+                exit;
+            } catch (OutOfBoundsException $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                fclose($stream);
+                $erro = $e->getMessage();
+            } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                fclose($stream);
+                error_log('Erro ao gerar backup da empresa ' . $backupCompanyId . ': ' . $e->getMessage());
+                $erro = 'Não foi possível gerar o backup. Verifique o esquema e a integridade dos dados e tente novamente.';
+            }
+        }
+    }
+}
+
 // Listagem de empresas
 $empresas = $pdo->query('
     SELECT c.*, 
@@ -172,6 +227,7 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png">
 <title>Empresas - Painel Master</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>body { font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }</style>
@@ -261,6 +317,36 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
         </button>
       </div>
     </form>
+  </section>
+
+  <section class="bg-white rounded-xl border border-slate-200 p-6">
+    <h2 class="text-sm font-semibold text-slate-900 mb-2">Backup por empresa</h2>
+    <p class="text-sm text-slate-500 mb-4">
+      Gere um arquivo JSON com os dados da empresa selecionada e seus registros relacionados.
+    </p>
+    <form method="POST" class="flex flex-col sm:flex-row sm:items-end gap-3">
+      <input type="hidden" name="acao" value="gerar_backup">
+      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
+      <div class="w-full sm:max-w-md">
+        <label for="backup_company_id" class="block text-sm font-medium text-slate-700 mb-1">Empresa</label>
+        <select id="backup_company_id" name="company_id" required
+          class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="">Selecione uma empresa</option>
+          <?php foreach ($empresas as $emp): ?>
+            <option value="<?= (int) $emp['id'] ?>" <?= isset($backupCompanyId) && $backupCompanyId === (int) $emp['id'] ? 'selected' : '' ?>>
+              <?= htmlspecialchars($emp['nome_fantasia'], ENT_QUOTES, 'UTF-8') ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <button type="submit"
+        class="bg-indigo-600 text-white text-sm font-medium px-5 py-2.5 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition">
+        Gerar e baixar backup
+      </button>
+    </form>
+    <p class="text-xs text-amber-700 mt-4">
+      O arquivo pode conter dados pessoais, financeiros e hashes de senha. Armazene-o em local restrito e seguro.
+    </p>
   </section>
 
   <!-- Listagem de empresas -->

@@ -29,6 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png">
 <title>Login Master - AgendAÍ</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
@@ -37,8 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <form method="POST" class="bg-white p-8 rounded-xl shadow-md w-full max-w-sm">
     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
     <a class="auth-brand" href="/" aria-label="AgendAÍ — página inicial">
-      <span class="auth-brand-mark" aria-hidden="true">A</span>
-      <span>Agend<span class="auth-brand-dot">AÍ</span></span>
+      <img class="auth-brand__logo" src="/assets/img/logo.png" alt="AgendAÍ">
     </a>
     <h1 class="text-xl font-bold mb-6 text-gray-800">Acesso Master</h1>
 

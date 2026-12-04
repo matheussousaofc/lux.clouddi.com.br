@@ -451,28 +451,11 @@ body.app-theme.app-auth button[type="submit"] {
 .auth-brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
   margin-bottom: 1.75rem;
-  color: var(--lux-ink);
-  font-size: 1.15rem;
-  font-weight: 800;
-  letter-spacing: -0.04em;
   text-decoration: none;
 }
 
-.auth-brand-mark {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-  border-radius: 0.5rem;
-  background: var(--lux-primary);
-  color: var(--lux-primary-contrast);
-  font-size: 0.9rem;
-  letter-spacing: 0;
-}
-
-.auth-brand-dot { color: var(--lux-primary); }
+.auth-brand__logo { display: block; width: 10.5rem; max-width: 100%; height: auto; }
 
 .auth-description {
   margin: 0 0 1.5rem;
@@ -509,27 +492,17 @@ body.app-theme.app-public { background: var(--lux-bg); }
 .landing-brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
+  text-decoration: none;
+}
+
+.landing-brand__name {
   color: var(--lux-ink);
   font-size: 1.3rem;
   font-weight: 800;
   letter-spacing: -0.05em;
-  text-decoration: none;
 }
 
-.landing-brand-mark {
-  width: 2rem;
-  height: 2rem;
-  display: grid;
-  place-items: center;
-  border-radius: 0.5rem;
-  color: #fff;
-  background: var(--lux-primary);
-  font-size: 1rem;
-  letter-spacing: 0;
-}
-
-.landing-brand-dot { color: var(--lux-primary); }
+.landing-brand__logo { display: block; width: 10.5rem; max-width: 100%; height: auto; }
 
 .landing-header-note {
   color: var(--lux-muted);
@@ -758,28 +731,13 @@ body.app-theme.app-master .app-shell-header {
 .app-shell-brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.55rem;
   width: fit-content;
-  color: var(--lux-ink);
-  font-size: 1.4rem;
-  font-weight: 800;
-  letter-spacing: -0.06em;
   text-decoration: none;
 }
 
-.app-shell-brand__mark {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-  border-radius: 0.5rem;
-  background: var(--lux-primary);
-  color: var(--lux-primary-contrast);
-  font-size: 0.9rem;
-  letter-spacing: 0;
-}
+.app-shell-drawer__brand { display: none; }
 
-.app-shell-brand__dot { color: var(--lux-primary); }
+.app-shell-brand__logo { display: block; width: 10.5rem; max-width: 100%; height: auto; }
 
 .app-shell-company {
   min-width: 0;
@@ -1255,7 +1213,8 @@ body.app-theme.app-master > .flex-1 > header {
     padding: 0.55rem 1rem 0.7rem;
   }
 
-  .app-shell-header__brand-row { min-height: 2.75rem; }
+  .app-shell-header__brand-row { min-height: 2.75rem; justify-content: flex-end; }
+  .app-shell-header__brand-row .app-shell-brand { display: none; }
   .app-shell-page__eyebrow,
   .app-shell-page p { display: none; }
   .app-shell-page h1 { font-size: 0.9rem !important; }
@@ -1285,31 +1244,48 @@ body.app-theme.app-master > .flex-1 > header {
     bottom: 0;
     left: 0;
     z-index: 140;
-    width: min(86vw, 18rem);
+    right: 0;
+    display: flex;
+    width: 100%;
     min-height: 0;
-    padding: 0.75rem 0.65rem max(1rem, env(safe-area-inset-bottom));
-    overflow-x: hidden;
-    overflow-y: auto;
+    flex-direction: column;
+    padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+    overflow: hidden;
     border-top: 1px solid var(--lux-line);
-    border-right: 1px solid var(--lux-line);
     background: #ffffff;
-    box-shadow: 8px 0 24px rgba(16, 24, 40, 0.12);
+    box-shadow: 0 -8px 24px rgba(16, 24, 40, 0.12);
     opacity: 0;
     pointer-events: none;
-    transform: translateX(-105%);
-    transition: opacity 180ms ease, transform 220ms ease;
+    transform: translateY(100%);
+    transition: opacity 180ms ease, transform 240ms ease, visibility 0s linear 240ms;
     visibility: hidden;
   }
+
+  .app-shell-drawer__brand {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-self: flex-start;
+    margin: 0 0 0.75rem;
+  }
+  .app-shell-drawer__brand .app-shell-brand__logo { width: clamp(6.5rem, 30vw, 8rem); }
 
   .app-shell-header.is-open .app-shell-drawer {
     opacity: 1;
     pointer-events: auto;
-    transform: translateX(0);
+    transform: translateY(0);
+    transition-delay: 0s;
     visibility: visible;
   }
 
-  .app-shell-nav { overflow: visible; }
-  .app-shell-account { margin-top: auto; padding-top: 1rem; }
+  .app-shell-nav {
+    min-height: 0;
+    flex: 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .app-shell-account { flex: 0 0 auto; margin-top: auto; padding-top: 1rem; }
+  .app-shell-account a { margin-left: auto; }
 
   .app-shell-backdrop:not([hidden]) {
     position: fixed;
@@ -1410,8 +1386,7 @@ body.app-theme.app-master > .flex-1 > header {
     padding: 0.5rem 1rem 0.65rem;
   }
 
-  .app-shell-brand { font-size: 1.25rem; }
-  .app-shell-account__name { display: none; }
+  .app-shell-brand__logo { width: clamp(6.5rem, 30vw, 8rem); }
 
   .app-dashboard { padding-top: 1.1rem !important; }
   .app-master-dashboard { width: 100%; }
@@ -1684,7 +1659,6 @@ body.app-theme.app-master > .flex-1 > header {
 
 .agenda-professional-panel[hidden] { display: none; }
 
-.agenda-professional-search input,
 .agenda-appointment-search input {
   width: 100%;
   min-width: 0;
@@ -1695,15 +1669,6 @@ body.app-theme.app-master > .flex-1 > header {
   font: inherit;
 }
 
-.agenda-professional-search {
-  display: block;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--lux-line);
-  border-radius: 0.55rem;
-  background: #ffffff;
-}
-
-.agenda-professional-search:focus-within,
 .agenda-appointment-search:focus-within {
   border-color: var(--lux-primary);
   box-shadow: 0 0 0 3px rgba(var(--lux-primary-rgb), 0.16);
@@ -1713,7 +1678,6 @@ body.app-theme.app-master > .flex-1 > header {
   display: grid;
   max-height: 16rem;
   gap: 0.2rem;
-  margin-top: 0.5rem;
   overflow-y: auto;
   color: #334155;
   font-size: 0.82rem;
@@ -1892,6 +1856,51 @@ body.app-theme.app-master > .flex-1 > header {
 
 .agenda-appointment-search svg { width: 1rem; height: 1rem; flex: 0 0 auto; color: #94a3b8; }
 .agenda-appointment-search input { font-size: 0.8rem; }
+
+.agenda-client-search-status,
+.agenda-client-selection {
+  margin: 0.35rem 0 0;
+  color: var(--lux-muted);
+  font-size: 0.74rem;
+  line-height: 1.4;
+}
+
+.agenda-client-search-status.is-error { color: #b42318; }
+.agenda-client-selection { color: var(--lux-primary-ink); font-weight: 550; }
+
+.agenda-client-search-results {
+  max-height: 12rem;
+  margin-top: 0.35rem;
+  overflow-y: auto;
+  border: 1px solid var(--lux-line);
+  border-radius: 0.55rem;
+  background: #ffffff;
+}
+
+.agenda-client-search-results[hidden] { display: none; }
+
+.agenda-client-search-results button {
+  display: flex;
+  width: 100%;
+  min-height: 2.8rem;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.1rem;
+  padding: 0.45rem 0.65rem;
+  border: 0;
+  background: #ffffff;
+  color: var(--lux-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agenda-client-search-results button + button { border-top: 1px solid var(--lux-line); }
+.agenda-client-search-results button:hover,
+.agenda-client-search-results button:focus-visible { background: var(--lux-primary-soft); }
+.agenda-client-search-results button span { max-width: 100%; overflow-wrap: anywhere; }
+.agenda-client-search-results button span:last-child { color: var(--lux-muted); font-size: 0.72rem; }
 
 .app-agenda-grid {
   min-width: 0;
@@ -2126,6 +2135,11 @@ body.app-theme.app-master > .flex-1 > header {
   .agenda-legend-panel,
   #gradeHorarios { min-width: 0; max-width: 100%; }
 
+  .agenda-toolbar { align-items: stretch; flex-direction: column; gap: 0.75rem; }
+  .agenda-toolbar-actions,
+  .agenda-toolbar-tools { width: 100%; }
+  .agenda-toolbar-tools { justify-content: flex-start; }
+
   .app-agenda-grid { overflow: visible; }
   .agenda-day-scroll,
   .agenda-day-scroll > .min-w-max { width: 100%; min-width: 0 !important; overflow: visible !important; }
@@ -2205,12 +2219,22 @@ body.app-theme.app-master > .flex-1 > header {
   #gradeHorarios > .overflow-x-auto { overflow-x: visible !important; }
 
   .agenda-date-strip {
-    display: grid;
-    grid-template-columns: repeat(10, minmax(0, 1fr));
-    gap: 0.2rem;
-    overflow-x: hidden;
+    display: flex;
+    min-width: 0;
+    gap: 0.4rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
   }
-  .agenda-date-choice { min-width: 0; min-height: 2.8rem; padding: 0.2rem; font-size: 0.58rem; }
+  .agenda-date-choice {
+    min-width: 3.35rem;
+    min-height: 3.2rem;
+    padding: 0.25rem;
+    font-size: 0.62rem;
+    scroll-snap-align: center;
+  }
 }
 
 @media (max-width: 760px) {
@@ -2225,8 +2249,34 @@ body.app-theme.app-master > .flex-1 > header {
   .agenda-view-switch .modoAgenda { flex: 1; }
   .agenda-page-actions { grid-area: actions; }
   .agenda-toolbar { align-items: flex-start; flex-direction: column; }
-  .agenda-toolbar-actions { width: 100%; }
-  .agenda-toolbar-tools { width: 100%; justify-content: space-between; }
+  .agenda-toolbar-actions {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 0.45rem;
+  }
+  .agenda-toolbar-actions > * { min-width: 0; max-width: 100%; }
+  .agenda-toolbar-actions > .agenda-primary-button,
+  .agenda-toolbar-actions > .agenda-danger-button { grid-column: 1 / -1; }
+  .agenda-toolbar-tools {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 2.5rem minmax(0, 1fr);
+    justify-content: stretch;
+    gap: 0.45rem;
+  }
+  .agenda-toolbar-tools > .agenda-professional-filter { width: 100%; min-width: 0; }
+  .agenda-professional-toggle {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: space-between;
+    gap: 0.35rem;
+    padding: 0.45rem 0.55rem;
+    font-size: 0.72rem;
+    white-space: normal;
+  }
 
   .agenda-month-days { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
 }
@@ -2234,15 +2284,10 @@ body.app-theme.app-master > .flex-1 > header {
 @media (max-width: 520px) {
   .app-agenda-layout { width: calc(100% - 1rem); }
   .agenda-toolbar { padding: 0.8rem; }
-  .agenda-toolbar-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; }
-  .agenda-toolbar-actions > * { min-width: 0; }
   .agenda-primary-button,
   .agenda-danger-button,
   .agenda-secondary-link { min-height: 2.65rem; padding: 0.45rem; font-size: 0.72rem; }
-  .agenda-toolbar-actions > .agenda-primary-button { grid-column: 1 / -1; }
   .agenda-secondary-link { white-space: normal; }
-  .agenda-professional-toggle { max-width: calc(100vw - 6.2rem); overflow: hidden; text-overflow: ellipsis; }
-  .agenda-toolbar-tools > .agenda-professional-filter { min-width: 0; }
   .agenda-date-toolbar { align-items: flex-start; flex-direction: column; padding: 0.85rem 0.8rem 0.55rem; }
   .agenda-period-navigation { align-self: stretch; justify-content: flex-end; }
   .agenda-date-current { width: 100%; }
@@ -2254,7 +2299,6 @@ body.app-theme.app-master > .flex-1 > header {
   .agenda-legend-content { grid-template-columns: 1fr; gap: 1rem; }
   .agenda-month-days { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 0.4rem; padding: 0.45rem; }
   .agenda-month-day { min-height: 4.75rem !important; padding: 0.45rem !important; }
-  .agenda-date-strip { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 
   .agenda-modal-overlay { padding: max(0.65rem, env(safe-area-inset-top)) 0.65rem max(0.65rem, env(safe-area-inset-bottom)); }
   .agenda-settings-modal { max-height: calc(100dvh - 1.3rem); overflow-y: auto; padding: 1rem; }

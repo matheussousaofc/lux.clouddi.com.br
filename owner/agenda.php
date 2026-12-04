@@ -306,6 +306,51 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'opcoes') {
     ]);
 }
 
+if (isset($_GET['acao']) && $_GET['acao'] === 'buscar_clientes') {
+    $termoRequisitado = $_GET['termo'] ?? '';
+    if (!is_scalar($termoRequisitado)) {
+        responderJson(['ok' => false, 'erro' => 'Informe um termo de busca válido.'], 400);
+    }
+    $termo = trim((string) $termoRequisitado);
+    $termo = function_exists('mb_substr')
+        ? mb_substr($termo, 0, 100, 'UTF-8')
+        : substr($termo, 0, 100);
+    $tamanhoTermo = function_exists('mb_strlen')
+        ? mb_strlen($termo, 'UTF-8')
+        : strlen($termo);
+    if ($tamanhoTermo < 2) {
+        responderJson(['ok' => true, 'clientes' => []]);
+    }
+
+    $termoLike = '%' . strtr($termo, ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';
+    $condicoes = ["nome_completo LIKE ? ESCAPE '!'"];
+    $parametros = [$companyId, $termoLike];
+    $digitos = preg_replace('/\D+/', '', $termo);
+    if ($digitos !== '') {
+        $condicoes[] = 'whatsapp LIKE ?';
+        $parametros[] = '%' . $digitos . '%';
+    }
+    if (ctype_digit($termo)) {
+        $condicoes[] = 'id = ?';
+        $parametros[] = (int) $termo;
+    }
+
+    try {
+        $stmt = $pdo->prepare('
+            SELECT id, nome_completo, whatsapp, data_nascimento
+            FROM clientes
+            WHERE company_id = ? AND (' . implode(' OR ', $condicoes) . ')
+            ORDER BY nome_completo
+            LIMIT 12
+        ');
+        $stmt->execute($parametros);
+        responderJson(['ok' => true, 'clientes' => $stmt->fetchAll()]);
+    } catch (PDOException $e) {
+        error_log('Erro ao buscar clientes para agendamento: ' . $e->getMessage());
+        responderJson(['ok' => false, 'erro' => 'Não foi possível buscar clientes. Tente novamente.'], 500);
+    }
+}
+
 if (isset($_GET['acao']) && $_GET['acao'] === 'horarios') {
     $horarios = obterTodosHorariosTrabalho($pdo, $companyId);
     responderJson(['ok' => true, 'horarios' => $horarios]);
@@ -514,6 +559,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
     $servicoIds = array_values(array_unique($servicoIds));
     $servicoId = $servicoIds[0] ?? 0;
     $profissionalId = (int) ($_POST['profissional_id'] ?? 0);
+    $clienteIdPostado = $_POST['cliente_id'] ?? '0';
+    $clienteIdPostado = is_scalar($clienteIdPostado) ? trim((string) $clienteIdPostado) : null;
+    $clienteIdSelecionado = $clienteIdPostado === null
+        ? false
+        : ($clienteIdPostado === '' ? 0 : filter_var($clienteIdPostado, FILTER_VALIDATE_INT));
     $data = trim((string) ($_POST['data_atendimento'] ?? ''));
     $horaInicio = trim((string) ($_POST['hora_inicio'] ?? ''));
     $nomeCliente = trim((string) ($_POST['cliente_nome'] ?? ''));
@@ -535,6 +585,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
 
     if (
         $id < 0 || !$servicoIds || $profissionalId < 1
+        || $clienteIdSelecionado === false || $clienteIdSelecionado < 0
         || !dataIsoValida($data)
         || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaInicio)
         || $nomeCliente === '' || strlen($nomeCliente) > 150
@@ -649,22 +700,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
             }
         }
 
-        $whatsapp = preg_replace('/\s+/', '', $whatsapp);
-        $stmtCliente = $pdo->prepare('
-            SELECT id FROM clientes
-            WHERE company_id = ? AND whatsapp = ?
-            FOR UPDATE
-        ');
-        $stmtCliente->execute([$companyId, $whatsapp]);
-        $clienteId = (int) $stmtCliente->fetchColumn();
-
-        if ($clienteId === 0) {
+        if ($clienteIdSelecionado > 0) {
             $stmtCliente = $pdo->prepare('
-                INSERT INTO clientes (company_id, whatsapp, nome_completo, data_nascimento, cadastro_completo)
-                VALUES (?, ?, ?, ?, 1)
+                SELECT id FROM clientes
+                WHERE id = ? AND company_id = ?
+                FOR UPDATE
             ');
-            $stmtCliente->execute([$companyId, $whatsapp, $nomeCliente, $nascimento !== '' ? $nascimento : null]);
-            $clienteId = (int) $pdo->lastInsertId();
+            $stmtCliente->execute([$clienteIdSelecionado, $companyId]);
+            $clienteId = (int) $stmtCliente->fetchColumn();
+            if ($clienteId === 0) {
+                $pdo->rollBack();
+                responderJson(['ok' => false, 'erro' => 'O cliente selecionado não pertence a esta empresa. Busque e selecione novamente.'], 400);
+            }
+        } else {
+            $whatsapp = preg_replace('/\s+/', '', $whatsapp);
+            $stmtCliente = $pdo->prepare('
+                SELECT id FROM clientes
+                WHERE company_id = ? AND whatsapp = ?
+                FOR UPDATE
+            ');
+            $stmtCliente->execute([$companyId, $whatsapp]);
+            $clienteId = (int) $stmtCliente->fetchColumn();
+
+            if ($clienteId === 0) {
+                $stmtCliente = $pdo->prepare('
+                    INSERT INTO clientes (company_id, whatsapp, nome_completo, data_nascimento, cadastro_completo)
+                    VALUES (?, ?, ?, ?, 1)
+                ');
+                $stmtCliente->execute([$companyId, $whatsapp, $nomeCliente, $nascimento !== '' ? $nascimento : null]);
+                $clienteId = (int) $pdo->lastInsertId();
+            }
         }
 
         if ($id > 0) {
@@ -797,6 +862,7 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/assets/img/favicon.png">
 <title>Agenda</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <link rel="stylesheet" href="/assets/css/lux-theme.css">
@@ -881,10 +947,6 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
               <svg class="agenda-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m7 10 5 5 5-5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
             <div id="painelProfissionais" class="agenda-professional-panel" hidden>
-              <label class="agenda-professional-search">
-                <span class="sr-only">Buscar profissional</span>
-                <input id="buscaProfissional" type="search" placeholder="Buscar profissional">
-              </label>
               <div id="filtrosProfissionais" class="agenda-professional-options">
                 <p class="text-xs text-gray-400">Carregando equipe...</p>
               </div>
@@ -1007,11 +1069,19 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
         <input type="number" step="0.01" id="campoValor" class="w-full border rounded px-3 py-2 text-sm bg-gray-50" readonly>
       </div>
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1">Nome do cliente *</label>
+        <label for="buscaClienteExistente" class="block text-xs font-medium text-gray-600 mb-1">Buscar cliente cadastrado</label>
+        <input type="search" id="buscaClienteExistente" maxlength="100" autocomplete="off" aria-controls="resultadosBuscaCliente" aria-expanded="false" placeholder="Nome, WhatsApp ou código do cliente" class="w-full border rounded px-3 py-2 text-sm">
+        <p id="estadoBuscaCliente" class="agenda-client-search-status" role="status" aria-live="polite" hidden></p>
+        <div id="resultadosBuscaCliente" class="agenda-client-search-results" role="group" aria-label="Resultados da busca de clientes" hidden></div>
+        <p id="clienteSelecionadoInfo" class="agenda-client-selection" role="status" aria-live="polite" hidden></p>
+        <input type="hidden" id="campoClienteId" name="cliente_id" value="0">
+      </div>
+      <div>
+        <label for="campoClienteNome" class="block text-xs font-medium text-gray-600 mb-1">Nome do cliente *</label>
         <input type="text" id="campoClienteNome" maxlength="150" class="w-full border rounded px-3 py-2 text-sm" required>
       </div>
       <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1">WhatsApp do cliente *</label>
+        <label for="campoClienteWhatsapp" class="block text-xs font-medium text-gray-600 mb-1">WhatsApp do cliente *</label>
         <input type="tel" id="campoClienteWhatsapp" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="(11) 99999-9999" class="w-full border rounded px-3 py-2 text-sm" required>
       </div>
       <div>
@@ -1064,6 +1134,7 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
     <!-- Etapa de confirmação -->
     <div id="modalEtapaConfirmacao" class="hidden space-y-3">
       <div class="bg-gray-50 rounded-lg p-4 text-sm text-gray-700 space-y-1">
+        <p><strong>Cliente:</strong> <span id="resumoCliente"></span></p>
         <p><strong>Serviços:</strong> <span id="resumoServico"></span></p>
         <p><strong>Profissional:</strong> <span id="resumoProfissional"></span></p>
         <p><strong>Data:</strong> <span id="resumoData"></span></p>
@@ -1098,6 +1169,9 @@ let podeGerenciarTudo = <?= $podeGerenciarTudo ? 'true' : 'false' ?>;
 let meuProfissionalId = <?= $meuProfissionalId !== null ? (int) $meuProfissionalId : 'null' ?>;
 let agendamentoEmEdicaoId = 0;
 let csrfToken = '';
+let buscaClientesTimeout = null;
+let buscaClientesSequencia = 0;
+let clientesEncontrados = [];
 
 const hoje = new Date();
 hoje.setMinutes(hoje.getMinutes() - hoje.getTimezoneOffset());
@@ -1178,6 +1252,127 @@ async function carregarOpcoes() {
   renderizarFiltrosProfissionais();
 }
 
+function definirEstadoBuscaCliente(mensagem, erro = false) {
+  const estado = document.getElementById('estadoBuscaCliente');
+  estado.textContent = mensagem;
+  estado.hidden = mensagem === '';
+  estado.classList.toggle('is-error', erro);
+}
+
+function resetarBuscaClientes() {
+  if (buscaClientesTimeout !== null) {
+    window.clearTimeout(buscaClientesTimeout);
+    buscaClientesTimeout = null;
+  }
+  buscaClientesSequencia++;
+  clientesEncontrados = [];
+  document.getElementById('buscaClienteExistente').value = '';
+  document.getElementById('buscaClienteExistente').setAttribute('aria-expanded', 'false');
+  document.getElementById('resultadosBuscaCliente').innerHTML = '';
+  document.getElementById('resultadosBuscaCliente').hidden = true;
+  document.getElementById('campoClienteId').value = '0';
+  document.getElementById('clienteSelecionadoInfo').textContent = '';
+  document.getElementById('clienteSelecionadoInfo').hidden = true;
+  definirEstadoBuscaCliente('');
+}
+
+function selecionarCliente(cliente) {
+  const clienteId = Number(cliente.id);
+  if (!Number.isSafeInteger(clienteId) || clienteId < 1) return;
+  if (buscaClientesTimeout !== null) {
+    window.clearTimeout(buscaClientesTimeout);
+    buscaClientesTimeout = null;
+  }
+  buscaClientesSequencia++;
+  clientesEncontrados = [];
+  document.getElementById('campoClienteId').value = String(clienteId);
+  document.getElementById('campoClienteNome').value = cliente.nome_completo;
+  document.getElementById('campoClienteWhatsapp').value = formatarWhatsapp(cliente.whatsapp);
+  document.getElementById('campoClienteNascimento').value = cliente.data_nascimento || '';
+  document.getElementById('buscaClienteExistente').value = '';
+  document.getElementById('buscaClienteExistente').setAttribute('aria-expanded', 'false');
+  document.getElementById('resultadosBuscaCliente').innerHTML = '';
+  document.getElementById('resultadosBuscaCliente').hidden = true;
+  document.getElementById('clienteSelecionadoInfo').textContent = `Cliente selecionado: ${cliente.nome_completo}`;
+  document.getElementById('clienteSelecionadoInfo').hidden = false;
+  definirEstadoBuscaCliente('');
+}
+
+function invalidarClienteSelecionado() {
+  const clienteId = document.getElementById('campoClienteId');
+  if (clienteId.value === '0') return;
+  clienteId.value = '0';
+  const selecionado = document.getElementById('clienteSelecionadoInfo');
+  selecionado.textContent = '';
+  selecionado.hidden = true;
+}
+
+function agendarBuscaClientes() {
+  if (buscaClientesTimeout !== null) {
+    window.clearTimeout(buscaClientesTimeout);
+    buscaClientesTimeout = null;
+  }
+  const campo = document.getElementById('buscaClienteExistente');
+  const resultados = document.getElementById('resultadosBuscaCliente');
+  const termo = campo.value.trim();
+  const sequencia = ++buscaClientesSequencia;
+  clientesEncontrados = [];
+  resultados.innerHTML = '';
+  resultados.hidden = true;
+  campo.setAttribute('aria-expanded', 'false');
+
+  if (termo.length < 2) {
+    definirEstadoBuscaCliente(termo === '' ? '' : 'Digite pelo menos 2 caracteres para buscar.');
+    return;
+  }
+
+  definirEstadoBuscaCliente('Buscando clientes...');
+  buscaClientesTimeout = window.setTimeout(() => executarBuscaClientes(termo, sequencia), 250);
+}
+
+async function executarBuscaClientes(termo, sequencia) {
+  buscaClientesTimeout = null;
+  try {
+    const resposta = await fetch(`${BASE}?acao=buscar_clientes&termo=${encodeURIComponent(termo)}`);
+    let json;
+    try {
+      json = await resposta.json();
+    } catch {
+      throw new Error('A resposta da busca de clientes é inválida.');
+    }
+    if (!resposta.ok || !json.ok) {
+      throw new Error(json.erro || 'Não foi possível buscar clientes.');
+    }
+    if (!Array.isArray(json.clientes)) {
+      throw new Error('A resposta da busca de clientes é inválida.');
+    }
+    if (sequencia !== buscaClientesSequencia) return;
+
+    clientesEncontrados = json.clientes;
+    if (clientesEncontrados.length === 0) {
+      definirEstadoBuscaCliente('Nenhum cliente encontrado. Preencha os dados abaixo para cadastrar um novo cliente.');
+      return;
+    }
+
+    document.getElementById('resultadosBuscaCliente').innerHTML = clientesEncontrados.map((cliente, indice) => {
+      const nome = escaparHtml(cliente.nome_completo);
+      const whatsapp = formatarWhatsapp(cliente.whatsapp);
+      return `<button type="button" data-cliente-indice="${indice}" aria-label="Selecionar ${nome}, WhatsApp ${escaparHtml(whatsapp)}">
+        <span>${nome}</span><span>${escaparHtml(whatsapp)}</span>
+      </button>`;
+    }).join('');
+    document.getElementById('resultadosBuscaCliente').hidden = false;
+    document.getElementById('buscaClienteExistente').setAttribute('aria-expanded', 'true');
+    definirEstadoBuscaCliente('');
+  } catch (falha) {
+    if (sequencia !== buscaClientesSequencia) return;
+    const mensagem = falha instanceof TypeError
+      ? 'Não foi possível conectar à busca de clientes. Verifique a conexão e tente novamente.'
+      : (falha.message || 'Não foi possível buscar clientes. Tente novamente.');
+    definirEstadoBuscaCliente(mensagem, true);
+  }
+}
+
 function servicosMarcados() {
   return Array.from(document.querySelectorAll('.servicoSelecionado:checked')).map(campo => Number(campo.value));
 }
@@ -1219,6 +1414,15 @@ function recalcularHoraFim() {
 
 document.getElementById('campoHoraInicio').addEventListener('change', recalcularHoraFim);
 document.getElementById('campoClienteWhatsapp').addEventListener('input', atualizarFormatoWhatsapp);
+document.getElementById('campoClienteNome').addEventListener('input', invalidarClienteSelecionado);
+document.getElementById('campoClienteWhatsapp').addEventListener('input', invalidarClienteSelecionado);
+document.getElementById('buscaClienteExistente').addEventListener('input', agendarBuscaClientes);
+document.getElementById('resultadosBuscaCliente').addEventListener('click', event => {
+  const botao = event.target.closest('button[data-cliente-indice]');
+  if (!botao) return;
+  const cliente = clientesEncontrados[Number(botao.dataset.clienteIndice)];
+  if (cliente) selecionarCliente(cliente);
+});
 document.getElementById('iniciarCancelamentoAgendamento').addEventListener('click', iniciarCancelamentoAgendamento);
 document.getElementById('confirmarCancelamentoAgendamento').addEventListener('click', confirmarCancelamentoAgendamento);
 document.getElementById('excluirAgendamento').addEventListener('click', excluirAgendamento);
@@ -1227,6 +1431,7 @@ document.getElementById('campoRecorrencia').addEventListener('change', () => {
 });
 
 function abrirModalNovo(horaSugerida, profissionalIdSugerido) {
+  resetarBuscaClientes();
   agendamentoEmEdicaoId = 0;
   document.getElementById('modalTitulo').textContent = 'Novo agendamento';
   document.getElementById('recorrenciaCampos').classList.remove('hidden');
@@ -1257,6 +1462,7 @@ function abrirModalNovo(horaSugerida, profissionalIdSugerido) {
 }
 
 async function abrirModalEdicao(id) {
+  resetarBuscaClientes();
   const res = await fetch(BASE + '?acao=detalhe&id=' + id);
   const json = await res.json();
   if (!json.ok) return alert('Agendamento não encontrado.');
@@ -1282,9 +1488,12 @@ async function abrirModalEdicao(id) {
   document.getElementById('campoHoraInicio').value = ag.hora_inicio;
   document.getElementById('campoHoraFim').value = ag.hora_fim;
   recalcularDuracaoEValor();
-  document.getElementById('campoClienteNome').value = ag.cliente_nome;
-  document.getElementById('campoClienteWhatsapp').value = formatarWhatsapp(ag.cliente_whatsapp);
-  document.getElementById('campoClienteNascimento').value = ag.cliente_nascimento || '';
+  selecionarCliente({
+    id: ag.cliente_id,
+    nome_completo: ag.cliente_nome,
+    whatsapp: ag.cliente_whatsapp,
+    data_nascimento: ag.cliente_nascimento,
+  });
 
   mostrarEtapaForm();
   document.getElementById('modalAgendamento').classList.remove('hidden');
@@ -1298,6 +1507,7 @@ function calcularDuracaoMin(inicio, fim) {
 }
 
 function fecharModal() {
+  resetarBuscaClientes();
   document.getElementById('modalAgendamento').classList.add('hidden');
   document.getElementById('modalAgendamento').classList.remove('flex');
 }
@@ -1387,12 +1597,14 @@ function irParaConfirmacao() {
   const clienteNome = document.getElementById('campoClienteNome').value.trim();
   const clienteWhatsapp = document.getElementById('campoClienteWhatsapp').value.trim();
   const clienteNascimento = document.getElementById('campoClienteNascimento').value;
+  const clienteId = document.getElementById('campoClienteId').value;
   const hojeIso = dataIso(new Date());
 
   const frequencia = document.getElementById('campoRecorrencia').value;
   const repetirAte = document.getElementById('campoRepetirAte').value;
   if (!idsServicos.length || !profissionalId || !data || !horaInicio || !horaFim || !valor
       || !clienteNome || !clienteWhatsapp
+      || (clienteId !== '0' && (!/^\d+$/.test(clienteId) || Number(clienteId) < 1))
       || (clienteNascimento && (Number.isNaN(Date.parse(clienteNascimento)) || clienteNascimento > hojeIso))) {
     const erro = document.getElementById('modalErro');
     erro.textContent = clienteNascimento && clienteNascimento > hojeIso
@@ -1415,6 +1627,7 @@ function irParaConfirmacao() {
   const profNome = document.getElementById('campoProfissional').selectedOptions[0].textContent;
 
   document.getElementById('resumoServico').textContent = nomesServicos;
+  document.getElementById('resumoCliente').textContent = clienteNome;
   document.getElementById('resumoProfissional').textContent = profNome;
   document.getElementById('resumoData').textContent = formatarDataBR(data);
   document.getElementById('resumoHorario').textContent = `${horaInicio} às ${horaFim}`;
@@ -1445,6 +1658,7 @@ async function confirmarSalvar() {
     acao: 'salvar',
     id: agendamentoEmEdicaoId,
     profissional_id: document.getElementById('campoProfissional').value,
+    cliente_id: document.getElementById('campoClienteId').value,
     data_atendimento: document.getElementById('campoData').value,
     hora_inicio: document.getElementById('campoHoraInicio').value,
     cliente_nome: document.getElementById('campoClienteNome').value.trim(),
@@ -1559,8 +1773,7 @@ function renderizarMiniCalendario() {
 }
 
 function renderizarFiltrosProfissionais() {
-  const termo = document.getElementById('buscaProfissional').value.trim().toLocaleLowerCase('pt-BR');
-  const profissionais = profissionaisDisponiveis.filter(p => String(p.nome).toLocaleLowerCase('pt-BR').includes(termo));
+  const profissionais = profissionaisDisponiveis;
   const container = document.getElementById('filtrosProfissionais');
   container.innerHTML = profissionais.length ? profissionais.map(p => `
     <label class="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-gray-50">
@@ -1568,7 +1781,7 @@ function renderizarFiltrosProfissionais() {
       <span class="h-3 w-3 rounded-sm" style="background-color:${/^#[0-9a-f]{6}$/i.test(p.cor_agenda || '') ? p.cor_agenda : '#0369a1'}"></span>
       <span>${escaparHtml(p.nome)}</span>
     </label>
-  `).join('') : '<p class="text-xs text-gray-400">Nenhum profissional encontrado.</p>';
+  `).join('') : '<p class="text-xs text-gray-400">Nenhum profissional disponível.</p>';
   container.querySelectorAll('[data-profissional]').forEach(checkbox => {
     checkbox.addEventListener('change', () => {
       const id = Number(checkbox.dataset.profissional);
@@ -1790,7 +2003,6 @@ async function carregarAgenda() {
 
 document.getElementById('filtroData').addEventListener('change', carregarAgenda);
 document.getElementById('buscaAgenda').addEventListener('input', renderizarAgenda);
-document.getElementById('buscaProfissional').addEventListener('input', renderizarFiltrosProfissionais);
 document.querySelectorAll('.modoAgenda').forEach(botao => botao.addEventListener('click', () => {
   modoAgenda = botao.dataset.view;
   atualizarBotoesModo();
@@ -1889,7 +2101,6 @@ botaoToggleProfissionais.addEventListener('click', () => {
   const aberto = botaoToggleProfissionais.getAttribute('aria-expanded') === 'true';
   painelProfissionais.hidden = aberto;
   botaoToggleProfissionais.setAttribute('aria-expanded', String(!aberto));
-  if (!aberto) document.getElementById('buscaProfissional').focus();
 });
 document.addEventListener('click', evento => {
   if (!evento.target.closest('.agenda-professional-filter')) fecharPainelProfissionais();
