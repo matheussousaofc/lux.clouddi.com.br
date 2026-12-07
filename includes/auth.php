@@ -76,9 +76,18 @@ function empresaTemAcessoAtivo(int $companyId): bool
     }
 
     $stmt = getDB()->prepare('
-        SELECT ativo, status_mensalidade
-        FROM companies
-        WHERE id = ?
+        SELECT c.ativo, c.status_mensalidade,
+               CASE
+                   WHEN sp.duracao_dias IS NOT NULL
+                    AND cs.status = "ativa"
+                    AND cs.proxima_cobranca IS NOT NULL
+                    AND cs.proxima_cobranca <= CURRENT_DATE
+                   THEN 1 ELSE 0
+               END AS teste_expirado
+        FROM companies c
+        LEFT JOIN company_subscriptions cs ON cs.company_id = c.id
+        LEFT JOIN subscription_plans sp ON sp.id = cs.plan_id
+        WHERE c.id = ?
         LIMIT 1
     ');
     $stmt->execute([$companyId]);
@@ -86,7 +95,8 @@ function empresaTemAcessoAtivo(int $companyId): bool
 
     return $empresa
         && (int) $empresa['ativo'] === 1
-        && $empresa['status_mensalidade'] === 'ativa';
+        && $empresa['status_mensalidade'] === 'ativa'
+        && (int) $empresa['teste_expirado'] === 0;
 }
 
 function limiteProfissionaisAtivo(int $companyId): ?int

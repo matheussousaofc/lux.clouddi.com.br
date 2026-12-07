@@ -984,7 +984,10 @@ body.app-theme .app-dashboard > section[aria-label="Indicadores principais"] art
 .app-dashboard article h2 { font-size: 0.8125rem; font-weight: 400; color: var(--lux-muted); }
 .app-dashboard > section { scroll-margin-top: 2rem; }
 .app-dashboard > section:not(:first-child) article,
-.app-master-dashboard > section { box-shadow: var(--lux-shadow); }
+.app-master-dashboard > section {
+  border-color: #cbd5e1;
+  box-shadow: var(--lux-shadow);
+}
 
 .app-master-dashboard { width: min(100%, 1280px); }
 .app-master-dashboard > section { scroll-margin-top: 2rem; }

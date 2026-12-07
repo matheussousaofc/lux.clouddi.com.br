@@ -37,14 +37,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $stmt = $pdo->prepare('
-                    UPDATE company_subscriptions
-                    SET inicio_vigencia = IF(? = ? AND status <> ?, CURRENT_DATE, inicio_vigencia),
-                        cancelada_em = IF(? = ?, NOW(), NULL),
-                        status = ?,
-                        atualizado_em = NOW()
-                    WHERE id = ?
+                    UPDATE company_subscriptions cs
+                    INNER JOIN subscription_plans sp ON sp.id = cs.plan_id
+                    SET cs.inicio_vigencia = IF(? = ? AND cs.status <> ?, CURRENT_DATE, cs.inicio_vigencia),
+                        cs.proxima_cobranca = CASE
+                            WHEN ? = ? AND cs.status <> ? AND sp.duracao_dias IS NOT NULL
+                                THEN DATE_ADD(CURRENT_DATE, INTERVAL sp.duracao_dias DAY)
+                            ELSE cs.proxima_cobranca
+                        END,
+                        cs.cancelada_em = IF(? = ?, NOW(), NULL),
+                        cs.status = ?,
+                        cs.atualizado_em = NOW()
+                    WHERE cs.id = ?
                 ');
-                $stmt->execute([$status, 'ativa', 'ativa', $status, 'cancelada', $status, $subscriptionId]);
+                $stmt->execute([
+                    $status, 'ativa', 'ativa',
+                    $status, 'ativa', 'ativa',
+                    $status, 'cancelada', $status, $subscriptionId,
+                ]);
                 $statusEmpresa = $status === 'pendente' ? 'atrasada' : $status;
                 $stmt = $pdo->prepare('UPDATE companies SET status_mensalidade = ? WHERE id = ?');
                 $stmt->execute([$statusEmpresa, $assinatura['company_id']]);
@@ -79,7 +89,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($companyId < 1 || $planId < 1 || !in_array($status, ['pendente', 'ativa', 'atrasada', 'suspensa', 'cancelada'], true)) {
             $erro = 'Selecione uma empresa, um plano e um status válidos.';
         } else {
-            $stmt = $pdo->prepare('SELECT nome, valor_mensal FROM subscription_plans WHERE id = ? AND ativo = 1');
+            $stmt = $pdo->prepare('SELECT nome, valor_mensal, duracao_dias FROM subscription_plans WHERE id = ? AND ativo = 1');
             $stmt->execute([$planId]);
             $plano = $stmt->fetch();
             $stmt = $pdo->prepare('SELECT id FROM companies WHERE id = ?');
@@ -99,20 +109,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             UPDATE company_subscriptions
                             SET plan_id = ?,
                                 inicio_vigencia = IF(? = ? AND status <> ?, CURRENT_DATE, inicio_vigencia),
+                                proxima_cobranca = CASE
+                                    WHEN ? IS NULL THEN proxima_cobranca
+                                    WHEN ? = ? THEN DATE_ADD(CURRENT_DATE, INTERVAL ? DAY)
+                                    ELSE NULL
+                                END,
                                 cancelada_em = IF(? = ?, NOW(), NULL),
                                 status = ?, atualizado_em = NOW()
                             WHERE id = ?
                         ');
                         $stmt->execute([
-                            $planId, $status, 'ativa', 'ativa', $status, 'cancelada',
+                            $planId, $status, 'ativa', 'ativa',
+                            $plano['duracao_dias'], $status, 'ativa', (int) ($plano['duracao_dias'] ?? 0),
+                            $status, 'cancelada',
                             $status, $atual['id'],
                         ]);
                         $subscriptionId = (int) $atual['id'];
                         $anterior = $atual['status'];
                     } else {
                         $stmt = $pdo->prepare('
-                            INSERT INTO company_subscriptions (codigo, company_id, plan_id, status, inicio_vigencia)
-                            VALUES (?, ?, ?, ?, IF(? = ?, CURRENT_DATE, NULL))
+                            INSERT INTO company_subscriptions
+                                (codigo, company_id, plan_id, status, inicio_vigencia, proxima_cobranca)
+                            VALUES (?, ?, ?, ?, IF(? = ?, CURRENT_DATE, NULL),
+                                    IF(? IS NOT NULL AND ? = ?, DATE_ADD(CURRENT_DATE, INTERVAL ? DAY), NULL))
                         ');
                         $stmt->execute([
                             proximoCodigoCadastro($pdo, 'company_subscriptions'),
@@ -121,6 +140,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $status,
                             $status,
                             'ativa',
+                            $plano['duracao_dias'],
+                            $plano['duracao_dias'],
+                            'ativa',
+                            (int) ($plano['duracao_dias'] ?? 0),
                         ]);
                         $subscriptionId = (int) $pdo->lastInsertId();
                         $anterior = null;
@@ -160,10 +183,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $planos = $pdo->query('SELECT * FROM subscription_plans ORDER BY ativo DESC, valor_mensal, nome')->fetchAll();
-$empresas = $pdo->query('SELECT id, codigo, nome_fantasia FROM companies WHERE ativo = 1 ORDER BY nome_fantasia')->fetchAll();
+$empresas = $pdo->query('
+    SELECT c.id, c.codigo, c.nome_fantasia, sp.nome AS plano_atual, cs.status AS status_atual
+    FROM companies c
+    LEFT JOIN company_subscriptions cs ON cs.company_id = c.id
+    LEFT JOIN subscription_plans sp ON sp.id = cs.plan_id
+    WHERE c.ativo = 1
+    ORDER BY c.nome_fantasia
+')->fetchAll();
 $assinaturas = $pdo->query('
     SELECT cs.id, cs.codigo, cs.company_id, cs.plan_id, cs.status, cs.provedor, cs.proxima_cobranca,
-           c.codigo AS empresa_codigo, c.nome_fantasia, sp.nome AS plano_nome, sp.valor_mensal
+           c.codigo AS empresa_codigo, c.nome_fantasia, sp.nome AS plano_nome, sp.valor_mensal,
+           sp.duracao_dias
     FROM company_subscriptions cs
     JOIN companies c ON c.id = cs.company_id
     JOIN subscription_plans sp ON sp.id = cs.plan_id
@@ -205,7 +236,7 @@ $masterPageSubtitle = 'Gerencie planos e liberação manual de acesso.';
     <h2 class="mb-4 font-semibold">Atribuir plano e acesso manualmente</h2>
     <form method="post" class="grid gap-4 md:grid-cols-4">
       <input type="hidden" name="csrf_token" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="acao" value="atribuir">
-      <label class="text-sm">Empresa<select required name="company_id" class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option><?php foreach ($empresas as $empresa): ?><option value="<?= (int) $empresa['id'] ?>"><?= h($empresa['codigo'] . ' · ' . $empresa['nome_fantasia']) ?></option><?php endforeach; ?></select></label>
+      <label class="text-sm">Empresa<select required name="company_id" class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option><?php foreach ($empresas as $empresa): ?><option value="<?= (int) $empresa['id'] ?>"><?= h($empresa['codigo'] . ' · ' . $empresa['nome_fantasia'] . ' — ' . ($empresa['plano_atual'] ?? 'sem plano') . ', ' . ($empresa['status_atual'] ?? 'sem assinatura')) ?></option><?php endforeach; ?></select></label>
       <label class="text-sm">Plano<select required name="plan_id" class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Selecione</option><?php foreach ($planos as $plano): if ($plano['ativo']): ?><option value="<?= (int) $plano['id'] ?>"><?= h($plano['nome']) ?> · R$ <?= number_format((float) $plano['valor_mensal'], 2, ',', '.') ?>/mês</option><?php endif; endforeach; ?></select></label>
       <label class="text-sm">Status<select name="status" class="mt-1 w-full rounded-lg border px-3 py-2"><option value="pendente">Pendente</option><option value="ativa">Ativa (liberar acesso manualmente)</option><option value="atrasada">Atrasada</option><option value="suspensa">Suspensa</option><option value="cancelada">Cancelada</option></select></label>
       <button <?= !$empresas || !$planos ? 'disabled' : '' ?> class="self-end rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50">Atribuir</button>
@@ -214,13 +245,13 @@ $masterPageSubtitle = 'Gerencie planos e liberação manual de acesso.';
 
   <section class="overflow-hidden rounded-xl border bg-white shadow-sm">
     <h2 class="border-b px-5 py-4 font-semibold">Assinaturas (<?= count($assinaturas) ?>)</h2>
-    <div class="overflow-x-auto"><table class="w-full min-w-[1000px] text-left text-sm">
-      <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Código</th><th class="px-5 py-3">Empresa</th><th class="px-5 py-3">Plano</th><th class="px-5 py-3">Valor</th><th class="px-5 py-3">Provedor</th><th class="px-5 py-3">Status manual</th></tr></thead>
+    <div class="overflow-x-auto"><table class="w-full min-w-[1100px] text-left text-sm">
+      <thead class="bg-slate-100 text-xs uppercase text-slate-700"><tr><th class="px-5 py-3">Código</th><th class="px-5 py-3">Empresa</th><th class="px-5 py-3">Plano</th><th class="px-5 py-3">Valor</th><th class="px-5 py-3">Vigência</th><th class="px-5 py-3">Provedor</th><th class="px-5 py-3">Status manual</th></tr></thead>
       <tbody class="divide-y">
       <?php foreach ($assinaturas as $assinatura): ?>
-        <tr><td class="px-5 py-3 font-mono"><?= h($assinatura['codigo']) ?></td><td class="px-5 py-3"><?= h($assinatura['empresa_codigo'] . ' · ' . $assinatura['nome_fantasia']) ?></td><td class="px-5 py-3"><?= h($assinatura['plano_nome']) ?></td><td class="px-5 py-3">R$ <?= number_format((float) $assinatura['valor_mensal'], 2, ',', '.') ?></td><td class="px-5 py-3"><?= h($assinatura['provedor'] ?: 'Não configurado') ?></td><td class="px-5 py-3"><form method="post" class="flex items-center gap-2"><input type="hidden" name="csrf_token" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="acao" value="status_assinatura"><input type="hidden" name="subscription_id" value="<?= (int) $assinatura['id'] ?>"><select name="status" class="rounded border px-2 py-1 text-xs"><?php foreach (['pendente', 'ativa', 'atrasada', 'suspensa', 'cancelada'] as $status): ?><option value="<?= h($status) ?>" <?= $assinatura['status'] === $status ? 'selected' : '' ?>><?= h(ucfirst($status)) ?></option><?php endforeach; ?></select><button class="rounded bg-indigo-600 px-2 py-1 text-xs text-white">Salvar</button></form></td></tr>
+        <tr><td class="px-5 py-3 font-mono text-slate-800"><?= h($assinatura['codigo']) ?></td><td class="px-5 py-3 text-slate-900"><?= h($assinatura['empresa_codigo'] . ' · ' . $assinatura['nome_fantasia']) ?></td><td class="px-5 py-3 text-slate-800"><?= h($assinatura['plano_nome']) ?></td><td class="px-5 py-3 text-slate-800">R$ <?= number_format((float) $assinatura['valor_mensal'], 2, ',', '.') ?></td><td class="px-5 py-3 text-slate-700"><?php if ($assinatura['duracao_dias']): ?><?= !empty($assinatura['proxima_cobranca']) ? 'Até ' . date('d/m/Y', strtotime($assinatura['proxima_cobranca'])) : (int) $assinatura['duracao_dias'] . ' dias' ?><?php else: ?>Mensal<?php endif; ?></td><td class="px-5 py-3 text-slate-700"><?= h($assinatura['provedor'] ?: 'Não configurado') ?></td><td class="px-5 py-3"><form method="post" class="flex items-center gap-2"><input type="hidden" name="csrf_token" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="acao" value="status_assinatura"><input type="hidden" name="subscription_id" value="<?= (int) $assinatura['id'] ?>"><select name="status" aria-label="Status de <?= h($assinatura['empresa_codigo'] . ' ' . $assinatura['nome_fantasia']) ?>" class="rounded border border-slate-300 px-2 py-1 text-xs text-slate-900"><?php foreach (['pendente', 'ativa', 'atrasada', 'suspensa', 'cancelada'] as $status): ?><option value="<?= h($status) ?>" <?= $assinatura['status'] === $status ? 'selected' : '' ?>><?= h(ucfirst($status)) ?></option><?php endforeach; ?></select><button class="rounded bg-indigo-800 px-2 py-1 text-xs font-semibold text-white hover:bg-indigo-900">Salvar</button></form></td></tr>
       <?php endforeach; ?>
-      <?php if (!$assinaturas): ?><tr><td colspan="6" class="px-5 py-8 text-center text-gray-500">Nenhuma empresa vinculada a um plano.</td></tr><?php endif; ?>
+      <?php if (!$assinaturas): ?><tr><td colspan="7" class="px-5 py-8 text-center text-gray-600">Nenhuma empresa vinculada a um plano.</td></tr><?php endif; ?>
       </tbody>
     </table></div>
   </section>

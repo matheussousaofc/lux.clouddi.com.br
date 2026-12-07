@@ -561,6 +561,7 @@ CREATE TABLE `subscription_plans` (
   `descricao` varchar(255) DEFAULT NULL,
   `valor_mensal` decimal(10,2) NOT NULL,
   `limite_profissionais` smallint(5) UNSIGNED DEFAULT NULL,
+  `duracao_dias` smallint(5) UNSIGNED DEFAULT NULL,
   `ativo` tinyint(1) NOT NULL DEFAULT 1,
   `criado_em` datetime NOT NULL DEFAULT current_timestamp(),
   `atualizado_em` datetime DEFAULT NULL
@@ -593,7 +594,7 @@ INSERT INTO `cadastro_codigo_sequencias` (`tipo`, `ultimo_numero`) VALUES
   ('profissional_disponibilidade', 0),
   ('servicos', 0),
   ('subscription_events', 0),
-  ('subscription_plans', 3);
+  ('subscription_plans', 4);
 
 --
 -- Índices para tabelas despejadas
@@ -1193,7 +1194,10 @@ ALTER TABLE `subscription_plans` ADD UNIQUE KEY `uq_subscription_plans_codigo` (
 INSERT INTO `subscription_plans` (`codigo`, `nome`, `valor_mensal`, `limite_profissionais`) VALUES
   ('00001', 'Solo', 24.90, 1),
   ('00002', 'Equipe', 59.90, 5),
-  ('00003', 'Completo', 119.90, NULL);
+  ('00003', 'Completo', 119.90, NULL),
+  ('00004', 'Teste Gratis', 0.00, 1);
+UPDATE `subscription_plans` SET `descricao` = 'Acesso de teste por 15 dias', `duracao_dias` = 15
+WHERE `nome` = 'Teste Gratis';
 
 COMMIT;
 

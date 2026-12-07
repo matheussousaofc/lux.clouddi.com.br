@@ -7,6 +7,12 @@ exigirMaster();
 $pdo = getDB();
 $erro = '';
 $sucesso = '';
+$planosAtivos = $pdo->query('
+    SELECT id, nome, valor_mensal, duracao_dias
+    FROM subscription_plans
+    WHERE ativo = 1
+    ORDER BY valor_mensal, nome
+')->fetchAll();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exigirTokenCsrf();
@@ -18,9 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
     $razao_social     = trim($_POST['razao_social'] ?? '');
     $telefone         = trim($_POST['telefone'] ?? '');
     $email_contato    = trim($_POST['email_contato'] ?? '');
-    $plano            = trim($_POST['plano'] ?? '');
-    $valorInformado = trim((string) ($_POST['valor_mensalidade'] ?? ''));
-    $valor_mensalidade = $valorInformado !== '' ? filter_var($valorInformado, FILTER_VALIDATE_FLOAT) : null;
+    $planId = filter_var($_POST['plan_id'] ?? null, FILTER_VALIDATE_INT);
     $diaInformado = trim((string) ($_POST['dia_vencimento'] ?? ''));
     $dia_vencimento = $diaInformado !== '' ? filter_var($diaInformado, FILTER_VALIDATE_INT) : null;
     $status_mensalidade = $_POST['status_mensalidade'] ?? 'ativa';
@@ -36,13 +40,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
     } elseif (strlen($owner_senha) < 8 || strlen($owner_senha) > 72) {
         $erro = 'A senha do proprietário deve ter entre 8 e 72 caracteres.';
     } elseif (
-        ($valor_mensalidade !== null && ($valor_mensalidade === false || $valor_mensalidade < 0))
+        ($planId === false || $planId < 1)
         || ($dia_vencimento !== null && ($dia_vencimento === false || $dia_vencimento < 1 || $dia_vencimento > 31))
         || !in_array($status_mensalidade, ['ativa', 'atrasada', 'suspensa', 'cancelada'], true)
     ) {
-        $erro = 'Confira o valor, o dia de vencimento e o status informados.';
+        $erro = 'Selecione um plano válido e confira o dia de vencimento e o status informados.';
     } else {
         try {
+            $stmtPlano = $pdo->prepare('
+                SELECT id, nome, valor_mensal, duracao_dias
+                FROM subscription_plans
+                WHERE id = ? AND ativo = 1
+            ');
+            $stmtPlano->execute([$planId]);
+            $plano = $stmtPlano->fetch();
+            if (!$plano) {
+                throw new RuntimeException('O plano selecionado não está mais disponível. Atualize a página e tente novamente.');
+            }
+
             // Verifica se e-mail do proprietário já existe
             $check = $pdo->prepare('SELECT id FROM owner_users WHERE email = ?');
             $check->execute([$owner_email]);
@@ -64,11 +79,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
                     $telefone ?: null,
                     $email_contato ?: null,
                     $status_mensalidade,
-                    $plano ?: null,
-                    $valor_mensalidade,
+                    $plano['nome'],
+                    $plano['valor_mensal'],
                     $dia_vencimento,
                 ]);
                 $company_id = (int) $pdo->lastInsertId();
+
+                $statusAssinatura = $status_mensalidade;
+                $stmtAssinatura = $pdo->prepare('
+                    INSERT INTO company_subscriptions
+                        (codigo, company_id, plan_id, status, inicio_vigencia, proxima_cobranca)
+                    VALUES (?, ?, ?, ?, IF(? = ?, CURRENT_DATE, NULL),
+                            IF(? IS NOT NULL AND ? = ?, DATE_ADD(CURRENT_DATE, INTERVAL ? DAY), NULL))
+                ');
+                $stmtAssinatura->execute([
+                    proximoCodigoCadastro($pdo, 'company_subscriptions'),
+                    $company_id,
+                    (int) $plano['id'],
+                    $statusAssinatura,
+                    $statusAssinatura,
+                    'ativa',
+                    $plano['duracao_dias'],
+                    $statusAssinatura,
+                    'ativa',
+                    (int) ($plano['duracao_dias'] ?? 0),
+                ]);
+                $subscriptionId = (int) $pdo->lastInsertId();
+                $stmtEvento = $pdo->prepare('
+                    INSERT INTO subscription_events (codigo, subscription_id, tipo_evento, status_anterior, status_novo)
+                    VALUES (?, ?, "plano_atribuido_no_cadastro", NULL, ?)
+                ');
+                $stmtEvento->execute([
+                    proximoCodigoCadastro($pdo, 'subscription_events'),
+                    $subscriptionId,
+                    $statusAssinatura,
+                ]);
 
                 $hash = password_hash($owner_senha, PASSWORD_DEFAULT);
                 $codigoOwner = proximoCodigoCadastro($pdo, 'owner_users');
@@ -96,22 +141,87 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
             error_log('Erro ao criar empresa: ' . $e->getMessage());
             $erro = $e instanceof CadastroCodigoException
                 ? $e->getMessage()
-                : 'Erro ao salvar. Tente novamente.';
+                : ($e instanceof RuntimeException
+                    ? $e->getMessage()
+                    : 'Erro ao salvar. Nenhuma alteração foi mantida; tente novamente.');
+        }
+    }
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'editar_empresa') {
+    $companyId = filter_var($_POST['company_id'] ?? null, FILTER_VALIDATE_INT);
+    $nomeFantasia = trim((string) ($_POST['nome_fantasia'] ?? ''));
+    $razaoSocial = trim((string) ($_POST['razao_social'] ?? ''));
+    $telefone = trim((string) ($_POST['telefone'] ?? ''));
+    $emailContato = trim((string) ($_POST['email_contato'] ?? ''));
+    $diaInformado = trim((string) ($_POST['dia_vencimento'] ?? ''));
+    $diaVencimento = $diaInformado === '' ? null : filter_var($diaInformado, FILTER_VALIDATE_INT);
+
+    $comprimento = static function (string $valor): int {
+        return function_exists('mb_strlen') ? mb_strlen($valor, 'UTF-8') : strlen($valor);
+    };
+
+    if ($companyId === false || $companyId < 1
+        || $nomeFantasia === '' || $comprimento($nomeFantasia) > 160
+        || $comprimento($razaoSocial) > 160
+        || $comprimento($telefone) > 20
+        || $comprimento($emailContato) > 160
+        || ($emailContato !== '' && !filter_var($emailContato, FILTER_VALIDATE_EMAIL))
+        || ($diaInformado !== '' && ($diaVencimento === false || $diaVencimento < 1 || $diaVencimento > 31))) {
+        $erro = 'Confira os dados da empresa. Nome fantasia é obrigatório; e-mail e dia de vencimento devem ser válidos.';
+    } else {
+        try {
+            $stmt = $pdo->prepare('
+                UPDATE companies
+                SET nome_fantasia = ?, razao_social = ?, telefone = ?, email_contato = ?, dia_vencimento = ?
+                WHERE id = ?
+            ');
+            $stmt->execute([
+                $nomeFantasia,
+                $razaoSocial ?: null,
+                $telefone ?: null,
+                $emailContato ?: null,
+                $diaVencimento,
+                $companyId,
+            ]);
+            if ($stmt->rowCount() > 0) {
+                $sucesso = 'Dados da empresa atualizados.';
+            } else {
+                $stmt = $pdo->prepare('SELECT id FROM companies WHERE id = ?');
+                $stmt->execute([$companyId]);
+                if ($stmt->fetchColumn()) {
+                    $sucesso = 'Os dados informados já estavam atualizados.';
+                } else {
+                    $erro = 'Empresa não encontrada. Atualize a página e tente novamente.';
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('Erro ao editar empresa ' . $companyId . ': ' . $e->getMessage());
+            $erro = 'Não foi possível salvar os dados da empresa. Nenhuma alteração foi aplicada.';
         }
     }
 }
 
 // Atualizar status da mensalidade (ação rápida na listagem)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualizar_status') {
-    $company_id = (int) ($_POST['company_id'] ?? 0);
-    $novo_status = $_POST['novo_status'] ?? '';
+    $company_id = filter_var($_POST['company_id'] ?? null, FILTER_VALIDATE_INT);
+    $novo_status = is_string($_POST['novo_status'] ?? null) ? $_POST['novo_status'] : '';
     $status_validos = ['ativa', 'atrasada', 'suspensa', 'cancelada'];
 
-    if ($company_id && in_array($novo_status, $status_validos, true)) {
+    if ($company_id === false || $company_id < 1 || !in_array($novo_status, $status_validos, true)) {
+        $erro = 'Selecione uma empresa e um status válidos.';
+    } else {
         $pdo->beginTransaction();
         try {
             $stmt = $pdo->prepare('UPDATE companies SET status_mensalidade = ? WHERE id = ?');
             $stmt->execute([$novo_status, $company_id]);
+            if ($stmt->rowCount() === 0) {
+                $stmt = $pdo->prepare('SELECT id FROM companies WHERE id = ?');
+                $stmt->execute([$company_id]);
+                if (!$stmt->fetchColumn()) {
+                    throw new RuntimeException('Empresa não encontrada.');
+                }
+            }
             $stmt = $pdo->prepare('
                 SELECT COUNT(*) FROM information_schema.tables
                 WHERE table_schema = DATABASE() AND table_name = ?
@@ -123,14 +233,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualiz
                 $assinatura = $stmt->fetch();
                 if ($assinatura) {
                     $stmt = $pdo->prepare('
-                        UPDATE company_subscriptions
-                        SET inicio_vigencia = IF(? = ? AND status <> ?, CURRENT_DATE, inicio_vigencia),
-                            cancelada_em = IF(? = ?, NOW(), NULL),
-                            status = ?, atualizado_em = NOW()
-                        WHERE id = ?
+                        UPDATE company_subscriptions cs
+                        INNER JOIN subscription_plans sp ON sp.id = cs.plan_id
+                        SET cs.inicio_vigencia = IF(? = ? AND cs.status <> ?, CURRENT_DATE, cs.inicio_vigencia),
+                            cs.proxima_cobranca = CASE
+                                WHEN ? = ? AND cs.status <> ? AND sp.duracao_dias IS NOT NULL
+                                    THEN DATE_ADD(CURRENT_DATE, INTERVAL sp.duracao_dias DAY)
+                                ELSE cs.proxima_cobranca
+                            END,
+                            cs.cancelada_em = IF(? = ?, NOW(), NULL),
+                            cs.status = ?, cs.atualizado_em = NOW()
+                        WHERE cs.id = ?
                     ');
                     $stmt->execute([
-                        $novo_status, 'ativa', 'ativa', $novo_status, 'cancelada',
+                        $novo_status, 'ativa', 'ativa',
+                        $novo_status, 'ativa', 'ativa',
+                        $novo_status, 'cancelada',
                         $novo_status, $assinatura['id'],
                     ]);
                     $stmt = $pdo->prepare('
@@ -146,13 +264,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualiz
                 }
             }
             $pdo->commit();
-            $sucesso = 'Status atualizado.';
+            $sucesso = 'Status da empresa e da assinatura atualizado.';
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            error_log('Erro ao atualizar status da empresa: ' . $e->getMessage());
-            $erro = 'Não foi possível atualizar o status.';
+            if ($e instanceof RuntimeException) {
+                $erro = $e->getMessage();
+            } else {
+                error_log('Erro ao atualizar status da empresa: ' . $e->getMessage());
+                $erro = 'Não foi possível atualizar o status. Nenhuma alteração foi mantida.';
+            }
         }
     }
 }
@@ -213,19 +335,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'gerar_b
 
 // Listagem de empresas
 $empresas = $pdo->query('
-    SELECT c.*, 
-           (SELECT COUNT(*) FROM owner_users o WHERE o.company_id = c.id) AS total_owners
+    SELECT c.*,
+           (SELECT COUNT(*) FROM owner_users o WHERE o.company_id = c.id) AS total_owners,
+           sp.nome AS plano_vinculado,
+           sp.duracao_dias AS plano_duracao_dias,
+           cs.status AS assinatura_status,
+           cs.proxima_cobranca AS assinatura_proxima_cobranca
     FROM companies c
+    LEFT JOIN company_subscriptions cs ON cs.company_id = c.id
+    LEFT JOIN subscription_plans sp ON sp.id = cs.plan_id
     ORDER BY c.criado_em DESC
 ')->fetchAll();
 
 function badgeStatus(string $status): string
 {
     $cores = [
-        'ativa'     => 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20',
-        'atrasada'  => 'bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-600/20',
-        'suspensa'  => 'bg-orange-50 text-orange-700 ring-1 ring-inset ring-orange-600/20',
-        'cancelada' => 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-600/20',
+        'ativa'     => 'bg-emerald-100 text-emerald-900 ring-1 ring-inset ring-emerald-700/25',
+        'atrasada'  => 'bg-amber-100 text-amber-900 ring-1 ring-inset ring-amber-700/25',
+        'suspensa'  => 'bg-orange-100 text-orange-900 ring-1 ring-inset ring-orange-700/25',
+        'cancelada' => 'bg-red-100 text-red-900 ring-1 ring-inset ring-red-700/25',
     ];
     $classe = $cores[$status] ?? 'bg-slate-50 text-slate-700 ring-1 ring-inset ring-slate-600/20';
     return '<span class="px-2.5 py-0.5 rounded-full text-xs font-medium ' . $classe . '">' . ucfirst(htmlspecialchars($status)) . '</span>';
@@ -250,10 +378,10 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
 <main class="app-master-dashboard mx-auto max-w-7xl space-y-8 p-4 sm:p-6 lg:p-8">
 
   <?php if ($erro): ?>
-    <div class="bg-red-100 text-red-700 text-sm p-3 rounded"><?= htmlspecialchars($erro) ?></div>
+    <div role="alert" class="rounded-lg border border-red-300 bg-red-100 p-3 text-sm text-red-900"><?= htmlspecialchars($erro, ENT_QUOTES, 'UTF-8') ?></div>
   <?php endif; ?>
   <?php if ($sucesso): ?>
-    <div class="bg-green-100 text-green-700 text-sm p-3 rounded"><?= htmlspecialchars($sucesso) ?></div>
+    <div role="status" class="rounded-lg border border-emerald-300 bg-emerald-100 p-3 text-sm text-emerald-900"><?= htmlspecialchars($sucesso, ENT_QUOTES, 'UTF-8') ?></div>
   <?php endif; ?>
 
   <!-- Formulário de cadastro -->
@@ -284,12 +412,17 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
         <input type="email" name="email_contato" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
       </div>
       <div>
-        <label class="block text-sm font-medium text-slate-700 mb-1">Plano</label>
-        <input type="text" name="plano" placeholder="Ex: Mensal, Anual" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
-      </div>
-      <div>
-        <label class="block text-sm font-medium text-slate-700 mb-1">Valor mensalidade (R$)</label>
-        <input type="number" step="0.01" name="valor_mensalidade" class="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+        <label class="block text-sm font-medium text-slate-700 mb-1">Plano *</label>
+        <select required name="plan_id" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-700">
+          <option value="">Selecione um plano ativo</option>
+          <?php foreach ($planosAtivos as $planoAtivo): ?>
+            <option value="<?= (int) $planoAtivo['id'] ?>">
+              <?= htmlspecialchars($planoAtivo['nome'], ENT_QUOTES, 'UTF-8') ?> · R$ <?= number_format((float) $planoAtivo['valor_mensal'], 2, ',', '.') ?>/mês
+              <?= !empty($planoAtivo['duracao_dias']) ? ' · ' . (int) $planoAtivo['duracao_dias'] . ' dias' : '' ?>
+            </option>
+          <?php endforeach; ?>
+        </select>
+        <?php if (!$planosAtivos): ?><span class="mt-1 block text-xs text-red-800">Não há planos ativos para atribuir.</span><?php endif; ?>
       </div>
       <div>
         <label class="block text-sm font-medium text-slate-700 mb-1">Dia de vencimento</label>
@@ -323,8 +456,8 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
       </div>
 
       <div class="md:col-span-2 pt-2">
-        <button type="submit"
-          class="bg-indigo-600 text-white text-sm font-medium px-6 py-2.5 rounded-lg hover:bg-indigo-700 transition">
+        <button type="submit" <?= !$planosAtivos ? 'disabled' : '' ?>
+          class="bg-indigo-800 text-white text-sm font-medium px-6 py-2.5 rounded-lg hover:bg-indigo-900 disabled:cursor-not-allowed disabled:opacity-50 transition">
           Cadastrar empresa
         </button>
       </div>
@@ -361,10 +494,24 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
     </p>
   </section>
 
+  <section class="rounded-xl border border-slate-300 bg-slate-100/70 p-4 sm:p-5" aria-labelledby="master-contact-title">
+    <h2 id="master-contact-title" class="text-sm font-semibold text-slate-900">Contato com empresas</h2>
+    <p class="mt-1 text-sm text-slate-700">
+      O painel não envia mensagens. Use os links de telefone e e-mail na listagem para abrir o aplicativo correspondente no seu dispositivo.
+    </p>
+    <a href="/master/assinaturas.php" class="mt-3 inline-flex min-h-10 items-center rounded-lg border border-slate-400 bg-white px-3 text-sm font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-700">
+      Gerenciar planos e assinaturas
+    </a>
+  </section>
+
   <!-- Listagem de empresas -->
-  <section class="bg-white rounded-xl border border-slate-200 overflow-hidden">
-    <div class="flex items-center justify-between px-6 py-4 border-b border-slate-200">
-      <h2 class="text-sm font-semibold text-slate-900">Empresas cadastradas (<?= count($empresas) ?>)</h2>
+  <section class="master-company-list overflow-hidden rounded-xl border border-slate-300 bg-white">
+    <div class="flex flex-col gap-3 border-b border-slate-300 bg-slate-100/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div>
+        <h2 class="text-sm font-semibold text-slate-900">Empresas cadastradas (<?= count($empresas) ?>)</h2>
+        <p class="mt-1 text-xs text-slate-700">Plano e acesso refletem o vínculo atual da assinatura; a alteração do plano é feita na área de assinaturas.</p>
+      </div>
+      <a href="/master/assinaturas.php" class="text-sm font-semibold text-indigo-900 underline decoration-indigo-400 underline-offset-4 hover:text-indigo-700">Atribuir ou trocar plano</a>
     </div>
 
     <?php if (empty($empresas)): ?>
@@ -373,7 +520,7 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
           <thead>
-            <tr class="text-left text-slate-400 bg-slate-50 border-b border-slate-200">
+            <tr class="text-left text-slate-700 bg-slate-100 border-b border-slate-300">
               <th class="py-3 px-6 font-medium">Código</th>
               <th class="py-3 px-6 font-medium">Empresa</th>
               <th class="py-3 px-6 font-medium">Plano</th>
@@ -381,35 +528,92 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
               <th class="py-3 px-6 font-medium">Vencimento</th>
               <th class="py-3 px-6 font-medium">Status</th>
               <th class="py-3 px-6 font-medium">Proprietários</th>
-              <th class="py-3 px-6 font-medium">Ação</th>
+              <th class="py-3 px-6 font-medium">Acesso e edição</th>
             </tr>
           </thead>
           <tbody>
             <?php foreach ($empresas as $emp): ?>
               <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50/60 transition">
                 <td class="py-3 px-6 font-mono text-slate-600"><?= htmlspecialchars($emp['codigo'], ENT_QUOTES, 'UTF-8') ?></td>
-                <td class="py-3 px-6 font-medium text-slate-800"><?= htmlspecialchars($emp['nome_fantasia']) ?></td>
-                <td class="py-3 px-6 text-slate-500"><?= htmlspecialchars($emp['plano'] ?? '-') ?></td>
-                <td class="py-3 px-6 text-slate-500">
+                <td class="py-3 px-6 font-medium text-slate-900">
+                  <?= htmlspecialchars($emp['nome_fantasia'], ENT_QUOTES, 'UTF-8') ?>
+                  <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs font-normal">
+                    <?php if (!empty($emp['telefone'])): ?>
+                      <a class="text-indigo-900 underline underline-offset-2" href="tel:<?= htmlspecialchars(preg_replace('/[^0-9+]/', '', $emp['telefone']), ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($emp['telefone'], ENT_QUOTES, 'UTF-8') ?></a>
+                    <?php endif; ?>
+                    <?php if (!empty($emp['email_contato']) && filter_var($emp['email_contato'], FILTER_VALIDATE_EMAIL)): ?>
+                      <a class="text-indigo-900 underline underline-offset-2" href="mailto:<?= htmlspecialchars($emp['email_contato'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($emp['email_contato'], ENT_QUOTES, 'UTF-8') ?></a>
+                    <?php endif; ?>
+                    <?php if (empty($emp['telefone']) && (empty($emp['email_contato']) || !filter_var($emp['email_contato'], FILTER_VALIDATE_EMAIL))): ?>
+                      <span class="text-slate-600">Sem contato cadastrado</span>
+                    <?php endif; ?>
+                  </div>
+                </td>
+                <td class="py-3 px-6 text-slate-700"><?= htmlspecialchars($emp['plano_vinculado'] ?? $emp['plano'] ?? '-', ENT_QUOTES, 'UTF-8') ?></td>
+                <td class="py-3 px-6 text-slate-700">
                   <?= $emp['valor_mensalidade'] !== null ? 'R$ ' . number_format((float)$emp['valor_mensalidade'], 2, ',', '.') : '-' ?>
                 </td>
-                <td class="py-3 px-6 text-slate-500"><?= $emp['dia_vencimento'] ? 'Dia ' . $emp['dia_vencimento'] : '-' ?></td>
-                <td class="py-3 px-6"><?= badgeStatus($emp['status_mensalidade']) ?></td>
-                <td class="py-3 px-6 text-slate-500"><?= (int) $emp['total_owners'] ?></td>
+                <td class="py-3 px-6 text-slate-700"><?= $emp['dia_vencimento'] ? 'Dia ' . (int) $emp['dia_vencimento'] : '-' ?></td>
                 <td class="py-3 px-6">
-                  <form method="POST" class="flex items-center gap-2">
+                  <div class="flex flex-col items-start gap-1">
+                    <span class="text-[11px] font-medium text-slate-600">Mensalidade</span>
+                    <?= badgeStatus((string) $emp['status_mensalidade']) ?>
+                    <?php if (!empty($emp['assinatura_status'])): ?>
+                      <span class="mt-1 text-[11px] font-medium text-slate-600">Assinatura</span>
+                      <?= badgeStatus((string) $emp['assinatura_status']) ?>
+                      <?php if (!empty($emp['plano_duracao_dias'])): ?>
+                        <span class="text-xs text-slate-700">
+                          <?= !empty($emp['assinatura_proxima_cobranca'])
+                            ? 'Válido até ' . date('d/m/Y', strtotime($emp['assinatura_proxima_cobranca']))
+                            : (int) $emp['plano_duracao_dias'] . ' dias' ?>
+                        </span>
+                      <?php endif; ?>
+                    <?php else: ?>
+                      <span class="text-xs text-amber-900">Sem assinatura vinculada</span>
+                    <?php endif; ?>
+                  </div>
+                </td>
+                <td class="py-3 px-6 text-slate-700"><?= (int) $emp['total_owners'] ?></td>
+                <td class="min-w-60 py-3 px-6">
+                  <form method="POST" class="flex flex-wrap items-center gap-2">
                     <input type="hidden" name="acao" value="atualizar_status">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="company_id" value="<?= (int) $emp['id'] ?>">
-                    <select name="novo_status" class="border border-slate-200 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      onchange="this.form.submit()">
+                    <label class="sr-only" for="status-empresa-<?= (int) $emp['id'] ?>">Status da mensalidade de <?= htmlspecialchars($emp['nome_fantasia'], ENT_QUOTES, 'UTF-8') ?></label>
+                    <select id="status-empresa-<?= (int) $emp['id'] ?>" name="novo_status" class="rounded-lg border border-slate-300 px-2 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-700">
                       <?php foreach (['ativa','atrasada','suspensa','cancelada'] as $st): ?>
                         <option value="<?= $st ?>" <?= $emp['status_mensalidade'] === $st ? 'selected' : '' ?>>
                           <?= ucfirst($st) ?>
                         </option>
                       <?php endforeach; ?>
                     </select>
+                    <button class="rounded-lg bg-indigo-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-800">Salvar status</button>
                   </form>
+                  <details class="mt-2">
+                    <summary class="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-center text-xs font-semibold text-slate-800 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-700">Editar dados</summary>
+                    <form method="POST" class="mt-2 grid min-w-64 gap-2 rounded-lg border border-slate-300 bg-slate-50 p-3">
+                      <input type="hidden" name="acao" value="editar_empresa">
+                      <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
+                      <input type="hidden" name="company_id" value="<?= (int) $emp['id'] ?>">
+                      <label class="text-xs font-medium text-slate-800">Nome fantasia *
+                        <input required maxlength="160" name="nome_fantasia" value="<?= htmlspecialchars($emp['nome_fantasia'], ENT_QUOTES, 'UTF-8') ?>" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                      </label>
+                      <label class="text-xs font-medium text-slate-800">Razão social
+                        <input maxlength="160" name="razao_social" value="<?= htmlspecialchars($emp['razao_social'] ?? '', ENT_QUOTES, 'UTF-8') ?>" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                      </label>
+                      <label class="text-xs font-medium text-slate-800">Telefone
+                        <input maxlength="20" name="telefone" value="<?= htmlspecialchars($emp['telefone'] ?? '', ENT_QUOTES, 'UTF-8') ?>" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                      </label>
+                      <label class="text-xs font-medium text-slate-800">E-mail de contato
+                        <input type="email" maxlength="160" name="email_contato" value="<?= htmlspecialchars($emp['email_contato'] ?? '', ENT_QUOTES, 'UTF-8') ?>" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                      </label>
+                      <label class="text-xs font-medium text-slate-800">Dia de vencimento
+                        <input type="number" min="1" max="31" name="dia_vencimento" value="<?= htmlspecialchars((string) ($emp['dia_vencimento'] ?? ''), ENT_QUOTES, 'UTF-8') ?>" class="mt-1 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm">
+                      </label>
+                      <p class="text-xs text-slate-700">Para alterar o plano, use “Atribuir ou trocar plano”.</p>
+                      <button class="rounded-lg bg-indigo-800 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-900">Salvar empresa</button>
+                    </form>
+                  </details>
                 </td>
               </tr>
             <?php endforeach; ?>
