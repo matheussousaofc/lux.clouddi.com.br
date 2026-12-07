@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/theme.php';
+require_once __DIR__ . '/../includes/comanda_pagamentos.php';
 exigirOwner();
 
 $pdo = getDB();
@@ -10,14 +11,7 @@ $usuarioNome = (string) ($_SESSION['nome'] ?? '');
 $erro = '';
 $sucesso = '';
 
-$stmt = $pdo->prepare('
-    SELECT COUNT(*) FROM information_schema.columns
-    WHERE table_schema = DATABASE()
-      AND table_name = "comanda_pagamentos"
-      AND column_name = "cash_transaction_id"
-');
-$stmt->execute();
-$comandaCashSyncEnabled = (int) $stmt->fetchColumn() === 1;
+$comandaCashSyncEnabled = comandaPagamentoCashSyncDisponivel($pdo);
 
 function h(string|null $value): string
 {
@@ -74,8 +68,8 @@ if (isset($_SESSION['financeiro_flash']) && is_array($_SESSION['financeiro_flash
 $imprimirId = filter_input(INPUT_GET, 'imprimir', FILTER_VALIDATE_INT);
 if ($imprimirId) {
     $stmt = $pdo->prepare('
-        SELECT c.id, c.aberta_em, c.observacao, c.total, cli.nome_completo AS cliente_nome,
-               cli.whatsapp, ci.descricao, ci.quantidade, ci.valor_unitario, ci.total AS item_total
+        SELECT c.id, c.codigo, c.aberta_em, c.observacao, c.total, cli.nome_completo AS cliente_nome,
+               cli.whatsapp, ci.codigo AS item_codigo, ci.descricao, ci.quantidade, ci.valor_unitario, ci.total AS item_total
         FROM comandas c
         JOIN clientes cli ON cli.id = c.cliente_id AND cli.company_id = c.company_id
         LEFT JOIN comanda_itens ci ON ci.comanda_id = c.id
@@ -89,7 +83,7 @@ if ($imprimirId) {
         exit('Comanda não encontrada.');
     }
     $stmt = $pdo->prepare('
-        SELECT forma_pagamento, valor, recebido_em
+        SELECT codigo, forma_pagamento, valor, recebido_em
         FROM comanda_pagamentos
         WHERE comanda_id = ?
         ORDER BY recebido_em, id
@@ -97,12 +91,12 @@ if ($imprimirId) {
     $stmt->execute([$imprimirId]);
     $pagamentosImpressao = $stmt->fetchAll();
     ?>
-    <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/assets/img/favicon.png"><title>Comanda #<?= (int) $linhas[0]['id'] ?></title>
+    <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/assets/img/favicon.png"><title>Comanda <?= h($linhas[0]['codigo']) ?></title>
     <style>body{font:14px Arial,sans-serif;max-width:620px;margin:32px auto;color:#222}h1{font-size:20px}.linha{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:8px 0}.total{font-weight:bold;font-size:18px;margin-top:12px;text-align:right}.acoes{margin:20px 0}@media print{.acoes{display:none}body{margin:0 auto}}</style></head>
-    <body><div class="acoes"><button onclick="window.print()">Imprimir / salvar PDF</button></div><h1>Comanda #<?= (int) $linhas[0]['id'] ?></h1>
+    <body><div class="acoes"><button onclick="window.print()">Imprimir / salvar PDF</button></div><h1>Comanda <?= h($linhas[0]['codigo']) ?></h1>
     <p>Cliente: <?= h($linhas[0]['cliente_nome']) ?><br>WhatsApp: <?= h($linhas[0]['whatsapp']) ?><br>Aberta em: <?= h($linhas[0]['aberta_em']) ?></p>
-    <?php foreach ($linhas as $linha): if ($linha['descricao'] !== null): ?><div class="linha"><span><?= h($linha['descricao']) ?> × <?= h((string) $linha['quantidade']) ?></span><span>R$ <?= number_format((float) $linha['item_total'], 2, ',', '.') ?></span></div><?php endif; endforeach; ?>
-    <?php if ($pagamentosImpressao): ?><h2>Pagamentos</h2><?php foreach ($pagamentosImpressao as $pagamento): ?><div class="linha"><span><?= h($formasPagamentoLabels[$pagamento['forma_pagamento']] ?? $pagamento['forma_pagamento']) ?> · <?= h((new DateTimeImmutable($pagamento['recebido_em']))->format('d/m/Y H:i')) ?></span><span>R$ <?= number_format((float) $pagamento['valor'], 2, ',', '.') ?></span></div><?php endforeach; ?><?php endif; ?>
+    <?php foreach ($linhas as $linha): if ($linha['descricao'] !== null): ?><div class="linha"><span><?= h($linha['descricao']) ?> · <?= h($linha['item_codigo']) ?> × <?= h((string) $linha['quantidade']) ?></span><span>R$ <?= number_format((float) $linha['item_total'], 2, ',', '.') ?></span></div><?php endif; endforeach; ?>
+    <?php if ($pagamentosImpressao): ?><h2>Pagamentos</h2><?php foreach ($pagamentosImpressao as $pagamento): ?><div class="linha"><span><?= h($pagamento['codigo']) ?> · <?= h($formasPagamentoLabels[$pagamento['forma_pagamento']] ?? $pagamento['forma_pagamento']) ?> · <?= h((new DateTimeImmutable($pagamento['recebido_em']))->format('d/m/Y H:i')) ?></span><span>R$ <?= number_format((float) $pagamento['valor'], 2, ',', '.') ?></span></div><?php endforeach; ?><?php endif; ?>
     <?php if ($linhas[0]['observacao']): ?><p>Observação: <?= h($linhas[0]['observacao']) ?></p><?php endif; ?>
     <p class="total">Total: R$ <?= number_format((float) $linhas[0]['total'], 2, ',', '.') ?></p></body></html>
     <?php
@@ -145,19 +139,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $stmt = $pdo->prepare('
                     INSERT INTO cash_registers
-                        (company_id, aberto_por, data_abertura, saldo_inicial, status, observacao)
-                    VALUES (?, ?, NOW(), ?, "aberto", ?)
+                        (codigo, company_id, aberto_por, data_abertura, saldo_inicial, status, observacao)
+                    VALUES (?, ?, ?, NOW(), ?, "aberto", ?)
                 ');
-                $stmt->execute([$companyId, $usuarioId, $saldoInicial, $observacao ?: null]);
+                $codigoCaixa = proximoCodigoCadastro($pdo, 'cash_registers');
+                $stmt->execute([$codigoCaixa, $companyId, $usuarioId, $saldoInicial, $observacao ?: null]);
                 $pdo->commit();
-                $_SESSION['financeiro_flash'] = ['mensagem' => 'Caixa aberto com sucesso.'];
+                $_SESSION['financeiro_flash'] = ['mensagem' => 'Caixa aberto com sucesso. Código: ' . $codigoCaixa . '.'];
                 header('Location: /owner/financeiro.php#caixa');
                 exit;
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                if ($e instanceof RuntimeException) {
+                if ($e instanceof PDOException) {
+                    error_log('Erro ao abrir comanda: ' . $e->getMessage());
+                    $erro = 'Não foi possível abrir a comanda.';
+                } elseif ($e instanceof RuntimeException) {
                     $erro = $e->getMessage();
                 } else {
                     error_log('Erro ao abrir caixa: ' . $e->getMessage());
@@ -205,10 +203,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $stmt = $pdo->prepare('
                     INSERT INTO cash_transactions
-                        (cash_register_id, tipo, origem, valor, descricao, categoria, criado_por)
-                    VALUES (?, ?, "manual", ?, ?, ?, ?)
+                        (codigo, cash_register_id, tipo, origem, valor, descricao, categoria, criado_por)
+                    VALUES (?, ?, ?, "manual", ?, ?, ?, ?)
                 ');
-                $stmt->execute([$caixaId, $tipoMovimentacao, $valor, $descricao, $categoria ?: null, $usuarioId]);
+                $stmt->execute([
+                    proximoCodigoCadastro($pdo, 'cash_transactions'),
+                    $caixaId,
+                    $tipoMovimentacao,
+                    $valor,
+                    $descricao,
+                    $categoria ?: null,
+                    $usuarioId,
+                ]);
                 $pdo->commit();
                 $_SESSION['financeiro_flash'] = ['mensagem' => 'Movimentação registrada no caixa.'];
                 header('Location: /owner/financeiro.php#movimentacoes');
@@ -217,7 +223,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
-                if ($e instanceof RuntimeException) {
+                if ($e instanceof PDOException) {
+                    error_log('Erro ao finalizar comanda: ' . $e->getMessage());
+                    $erro = 'Não foi possível finalizar a comanda.';
+                } elseif ($e instanceof RuntimeException) {
                     $erro = $e->getMessage();
                 } else {
                     error_log('Erro ao registrar movimentação de caixa: ' . $e->getMessage());
@@ -308,69 +317,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             try {
                 $pdo->beginTransaction();
                 $stmt = $pdo->prepare('
-                    SELECT a.id, a.company_id, a.cliente_id, a.servico_id, s.nome AS servico_nome,
-                           s.preco, c.nome_completo AS cliente_nome
+                    SELECT c.nome_completo AS cliente_nome
                     FROM agendamentos a
-                    JOIN servicos s ON s.id = a.servico_id AND s.company_id = a.company_id
                     JOIN clientes c ON c.id = a.cliente_id AND c.company_id = a.company_id
-                    WHERE a.id = ? AND a.company_id = ? AND a.status <> "cancelado"
-                    FOR UPDATE
+                    WHERE a.id = ? AND a.company_id = ?
                 ');
                 $stmt->execute([$agendamentoId, $companyId]);
-                $agendamento = $stmt->fetch();
-                if (!$agendamento) {
-                    throw new RuntimeException('Agendamento não encontrado ou cancelado.');
+                $clienteNome = $stmt->fetchColumn();
+                if ($clienteNome === false) {
+                    throw new RuntimeException('Agendamento não encontrado.');
                 }
-
-                $stmt = $pdo->prepare('
-                    SELECT c.id FROM comandas c
-                    JOIN comanda_itens ci ON ci.comanda_id = c.id
-                    WHERE c.company_id = ? AND ci.agendamento_id = ? AND c.status <> "cancelada"
-                    LIMIT 1
-                ');
-                $stmt->execute([$companyId, $agendamentoId]);
-                if ($stmt->fetchColumn()) {
-                    throw new RuntimeException('Este agendamento já está vinculado a uma comanda.');
-                }
-
-                $stmt = $pdo->prepare('
-                    SELECT ags.servico_id, s.nome AS servico_nome, ags.valor AS preco
-                    FROM agendamento_servicos ags
-                    JOIN servicos s ON s.id = ags.servico_id
-                    WHERE ags.agendamento_id = ?
-                    ORDER BY ags.ordem
-                ');
-                $stmt->execute([$agendamentoId]);
-                $itensServico = $stmt->fetchAll();
-                if (!$itensServico) {
-                    $itensServico[] = [
-                        'servico_id' => $agendamento['servico_id'],
-                        'servico_nome' => $agendamento['servico_nome'],
-                        'preco' => $agendamento['preco'],
-                    ];
-                }
-                $valor = array_sum(array_map(static fn (array $item): float => (float) $item['preco'], $itensServico));
-                $stmt = $pdo->prepare('
-                    INSERT INTO comandas
-                        (company_id, cliente_id, status, total, criada_por_tipo, criada_por_id, criada_por_nome)
-                    VALUES (?, ?, "aberta", ?, "owner", ?, ?)
-                ');
-                $stmt->execute([$companyId, $agendamento['cliente_id'], $valor, $usuarioId, $usuarioNome]);
-                $comandaId = (int) $pdo->lastInsertId();
-
-                $stmt = $pdo->prepare('
-                    INSERT INTO comanda_itens (comanda_id, agendamento_id, servico_id, descricao, quantidade, valor_unitario, total)
-                    VALUES (?, ?, ?, ?, 1, ?, ?)
-                ');
-                foreach ($itensServico as $item) {
-                    $preco = (float) $item['preco'];
-                    $stmt->execute([
-                        $comandaId, $agendamentoId, $item['servico_id'],
-                        $item['servico_nome'], $preco, $preco,
-                    ]);
-                }
+                $comanda = abrirComandaParaAgendamento(
+                    $pdo,
+                    $companyId,
+                    (int) $agendamentoId,
+                    $usuarioId,
+                    $usuarioNome
+                );
                 $pdo->commit();
-                $sucesso = 'Comanda aberta para ' . $agendamento['cliente_nome'] . '.';
+                $sucesso = 'Comanda ' . $comanda['codigo'] . ' aberta para ' . $clienteNome . '.';
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
@@ -405,66 +370,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $pdo->beginTransaction();
-                $stmt = $pdo->prepare('
-                    SELECT total FROM comandas
-                    WHERE id = ? AND company_id = ? AND status = "aberta"
-                    FOR UPDATE
-                ');
-                $stmt->execute([$comandaId, $companyId]);
-                $comanda = $stmt->fetch();
-                if (!$comanda) {
-                    throw new RuntimeException('Comanda não encontrada ou já finalizada.');
-                }
-                $stmt = $pdo->prepare('SELECT COALESCE(SUM(valor), 0) FROM comanda_pagamentos WHERE comanda_id = ?');
-                $stmt->execute([$comandaId]);
-                $pago = (float) $stmt->fetchColumn();
-                $saldo = round((float) $comanda['total'] - $pago, 2);
-                if ($saldo < 0) {
-                    throw new RuntimeException('O valor recebido excede o total da comanda; confira os pagamentos.');
-                }
-                if ($saldo > 0) {
-                    $stmt = $pdo->prepare('
-                        SELECT id FROM cash_registers
-                        WHERE company_id = ? AND status = "aberto"
-                        ORDER BY data_abertura DESC, id DESC
-                        LIMIT 1 FOR UPDATE
-                    ');
-                    $stmt->execute([$companyId]);
-                    $caixaId = (int) $stmt->fetchColumn();
-                    if ($caixaId < 1) {
-                        throw new RuntimeException('Abra um caixa antes de receber o pagamento da comanda.');
-                    }
-
-                    $stmt = $pdo->prepare('
-                        INSERT INTO cash_transactions
-                            (cash_register_id, tipo, origem, valor, descricao, categoria, criado_por)
-                        VALUES (?, "entrada", "sugerido_atendimento", ?, ?, "Comandas", ?)
-                    ');
-                    $stmt->execute([
-                        $caixaId,
-                        number_format($saldo, 2, '.', ''),
-                        'Recebimento da comanda #' . $comandaId,
-                        $usuarioId,
-                    ]);
-                    $cashTransactionId = (int) $pdo->lastInsertId();
-
-                    $stmt = $pdo->prepare('
-                        INSERT INTO comanda_pagamentos
-                            (comanda_id, forma_pagamento, valor, recebido_por, cash_transaction_id)
-                        VALUES (?, ?, ?, ?, ?)
-                    ');
-                    $stmt->execute([$comandaId, $formaPagamento, $saldo, $usuarioId, $cashTransactionId]);
-                }
-                $stmt = $pdo->prepare('
-                    UPDATE comandas SET status = "finalizada", finalizada_em = NOW()
-                    WHERE id = ? AND company_id = ? AND status = "aberta"
-                ');
-                $stmt->execute([$comandaId, $companyId]);
-                if ($stmt->rowCount() !== 1) {
-                    throw new RuntimeException('A comanda mudou de estado; atualize a página e tente novamente.');
-                }
+                $resultadoPagamento = registrarPagamentoEFinalizarComanda(
+                    $pdo,
+                    $companyId,
+                    $comandaId,
+                    $formaPagamento,
+                    $usuarioId
+                );
                 $pdo->commit();
-                $sucesso = $saldo > 0
+                $sucesso = $resultadoPagamento['valor_recebido'] > 0
                     ? 'Pagamento registrado e comanda finalizada.'
                     : 'Comanda sem saldo pendente finalizada.';
             } catch (Throwable $e) {
@@ -531,13 +445,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $editarId = filter_input(INPUT_GET, 'editar', FILTER_VALIDATE_INT);
 $comandaEdicao = null;
 if ($editarId) {
-    $stmt = $pdo->prepare('SELECT id, observacao FROM comandas WHERE id = ? AND company_id = ? AND status = "aberta"');
+    $stmt = $pdo->prepare('SELECT id, codigo, observacao FROM comandas WHERE id = ? AND company_id = ? AND status = "aberta"');
     $stmt->execute([$editarId, $companyId]);
     $comandaEdicao = $stmt->fetch() ?: null;
 }
 
 $stmt = $pdo->prepare('
-    SELECT c.id, c.aberta_em, c.finalizada_em, c.status, c.total, c.observacao,
+    SELECT c.id, c.codigo, c.aberta_em, c.finalizada_em, c.status, c.total, c.observacao,
            cli.nome_completo AS cliente_nome,
            COALESCE(itens.quantidade_itens, 0) AS quantidade_itens,
            COALESCE(itens.itens, "") AS itens,
@@ -548,7 +462,7 @@ $stmt = $pdo->prepare('
     LEFT JOIN (
         SELECT comanda_id, COUNT(*) AS quantidade_itens,
                GROUP_CONCAT(
-                   CONCAT(descricao, " × ", CAST(quantidade AS CHAR), " (R$ ", CAST(total AS CHAR), ")")
+                   CONCAT(codigo, " · ", descricao, " × ", CAST(quantidade AS CHAR), " (R$ ", CAST(total AS CHAR), ")")
                    ORDER BY id SEPARATOR ", "
                ) AS itens
         FROM comanda_itens
@@ -597,7 +511,7 @@ if ($comandaCashSyncEnabled) {
 }
 
 $stmt = $pdo->prepare('
-    SELECT a.id, DATE_FORMAT(a.data_hora_inicio, "%d/%m/%Y %H:%i") AS data_hora,
+    SELECT a.id, a.codigo, DATE_FORMAT(a.data_hora_inicio, "%d/%m/%Y %H:%i") AS data_hora,
            c.nome_completo AS cliente,
            COALESCE((SELECT GROUP_CONCAT(s2.nome ORDER BY ags.ordem SEPARATOR " + ")
                      FROM agendamento_servicos ags
@@ -638,13 +552,13 @@ $inicioPeriodoSql = $dataInicio . ' 00:00:00';
 $fimPeriodoSql = (new DateTimeImmutable($dataFim))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
 
 $stmt = $pdo->prepare('
-    SELECT r.id, r.data_abertura, r.saldo_inicial, r.observacao,
+    SELECT r.id, r.codigo, r.data_abertura, r.saldo_inicial, r.observacao,
            COALESCE(SUM(CASE WHEN t.tipo = "entrada" THEN t.valor ELSE 0 END), 0) AS entradas,
            COALESCE(SUM(CASE WHEN t.tipo = "saida" THEN t.valor ELSE 0 END), 0) AS saidas
     FROM cash_registers r
     LEFT JOIN cash_transactions t ON t.cash_register_id = r.id
     WHERE r.company_id = ? AND r.status = "aberto"
-    GROUP BY r.id, r.data_abertura, r.saldo_inicial, r.observacao
+    GROUP BY r.id, r.codigo, r.data_abertura, r.saldo_inicial, r.observacao
     ORDER BY r.data_abertura DESC, r.id DESC
 ');
 $stmt->execute([$companyId]);
@@ -662,8 +576,8 @@ $stmt->execute([$companyId, $inicioPeriodoSql, $fimPeriodoSql]);
 $totaisMovimentacoes = $stmt->fetch();
 
 $referenciaComandaSelect = $comandaCashSyncEnabled
-    ? 'c.id AS comanda_id, cp.forma_pagamento'
-    : 'NULL AS comanda_id, NULL AS forma_pagamento';
+    ? 'c.codigo AS comanda_codigo, cp.forma_pagamento'
+    : 'NULL AS comanda_codigo, NULL AS forma_pagamento';
 $referenciaComandaJoins = $comandaCashSyncEnabled
     ? '
         LEFT JOIN comanda_pagamentos cp ON cp.cash_transaction_id = t.id
@@ -671,8 +585,8 @@ $referenciaComandaJoins = $comandaCashSyncEnabled
     '
     : '';
 $sqlMovimentacoes = '
-    SELECT t.id, t.tipo, t.origem, t.valor, t.descricao, t.categoria, t.criado_em,
-           r.id AS caixa_id, u.nome AS responsavel,
+    SELECT t.codigo, t.id, t.tipo, t.origem, t.valor, t.descricao, t.categoria, t.criado_em,
+           r.codigo AS caixa_codigo, r.id AS caixa_id, u.nome AS responsavel,
            ' . $referenciaComandaSelect . '
     FROM cash_transactions t
     JOIN cash_registers r ON r.id = t.cash_register_id AND r.company_id = ?
@@ -695,7 +609,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'csv') {
     header('Content-Disposition: attachment; filename="comandas.csv"');
     $saida = fopen('php://output', 'wb');
     fwrite($saida, "\xEF\xBB\xBF");
-    fputcsv($saida, ['Comanda', 'Cliente', 'Abertura', 'Situação', 'Itens', 'Total', 'Recebido', 'Forma(s) de pagamento', 'Observação'], ';');
+    fputcsv($saida, ['Código da comanda', 'Cliente', 'Abertura', 'Situação', 'Itens', 'Total', 'Recebido', 'Forma(s) de pagamento', 'Observação'], ';');
     foreach ($comandas as $comanda) {
         $formasExportacao = array_filter(explode(',', (string) $comanda['formas_pagamento']));
         $formasExportacao = array_map(
@@ -703,7 +617,7 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'csv') {
             $formasExportacao
         );
         fputcsv($saida, [
-            $comanda['id'], $comanda['cliente_nome'], $comanda['aberta_em'],
+            $comanda['codigo'], $comanda['cliente_nome'], $comanda['aberta_em'],
             $statusComandaLabels[$comanda['status']] ?? $comanda['status'],
             $comanda['itens'], number_format((float) $comanda['total'], 2, ',', '.'),
             number_format((float) $comanda['total_pago'], 2, ',', '.'),
@@ -737,7 +651,7 @@ require __DIR__ . '/../includes/app_navigation.php';
   <?php if ($erro): ?><p role="alert" class="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><?= h($erro) ?></p><?php endif; ?>
   <?php if ($sucesso): ?><p role="status" class="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-700"><?= h($sucesso) ?></p><?php endif; ?>
   <?php if (!$comandaCashSyncEnabled): ?>
-    <p role="status" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">A sincronização de recebimentos está desativada até aplicar <code>database/migrations/2026-12-02-comanda-cash-sync.sql</code>. Os lançamentos manuais do caixa continuam disponíveis.</p>
+    <p role="status" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">A sincronização de recebimentos está desativada porque o schema deste banco não tem o suporte necessário. Consulte o responsável pela implantação antes de atualizar o banco. Os lançamentos manuais do caixa continuam disponíveis.</p>
   <?php endif; ?>
   <?php if ($pagamentosLegadosSemCaixa > 0): ?>
     <p role="status" class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
@@ -766,7 +680,7 @@ require __DIR__ . '/../includes/app_navigation.php';
           <article class="rounded-lg border border-gray-200 p-4">
             <div class="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 class="font-medium">Caixa #<?= (int) $caixa['id'] ?></h3>
+                <h3 class="font-medium">Caixa <?= h($caixa['codigo']) ?></h3>
                 <p class="mt-1 text-xs text-gray-500">Aberto em <?= h((new DateTimeImmutable($caixa['data_abertura']))->format('d/m/Y H:i')) ?></p>
               </div>
               <strong class="text-lg <?= $saldoCaixaCalculado >= 0 ? 'text-emerald-700' : 'text-red-700' ?>">R$ <?= number_format($saldoCaixaCalculado, 2, ',', '.') ?></strong>
@@ -857,15 +771,16 @@ require __DIR__ . '/../includes/app_navigation.php';
     </form>
     <div class="overflow-x-auto">
       <table class="w-full min-w-[840px] text-left text-sm">
-        <thead class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500"><tr><th class="px-4 py-3">Data</th><th class="px-4 py-3">Tipo</th><th class="px-4 py-3">Origem</th><th class="px-4 py-3">Descrição</th><th class="px-4 py-3">Categoria</th><th class="px-4 py-3">Responsável</th><th class="px-4 py-3">Caixa</th><th class="px-4 py-3 text-right">Valor</th></tr></thead>
+        <thead class="bg-gray-50 text-xs uppercase tracking-wide text-gray-500"><tr><th class="px-4 py-3">Código</th><th class="px-4 py-3">Data</th><th class="px-4 py-3">Tipo</th><th class="px-4 py-3">Origem</th><th class="px-4 py-3">Descrição</th><th class="px-4 py-3">Categoria</th><th class="px-4 py-3">Responsável</th><th class="px-4 py-3">Caixa</th><th class="px-4 py-3 text-right">Valor</th></tr></thead>
         <tbody class="divide-y divide-gray-100">
           <?php foreach ($movimentacoes as $movimentacao): ?>
             <tr class="hover:bg-gray-50">
+              <td class="whitespace-nowrap px-4 py-3 font-mono text-gray-600"><?= h($movimentacao['codigo']) ?></td>
               <td class="whitespace-nowrap px-4 py-3 text-gray-600"><?= h((new DateTimeImmutable($movimentacao['criado_em']))->format('d/m/Y H:i')) ?></td>
               <td class="px-4 py-3"><span class="rounded-full px-2.5 py-1 text-xs font-medium <?= $movimentacao['tipo'] === 'entrada' ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800' ?>"><?= $movimentacao['tipo'] === 'entrada' ? 'Entrada' : 'Saída' ?></span></td>
               <td class="px-4 py-3 text-gray-600">
-                <?php if (!empty($movimentacao['comanda_id'])): ?>
-                  Comanda #<?= (int) $movimentacao['comanda_id'] ?><?= !empty($movimentacao['forma_pagamento']) ? ' · ' . h($formasPagamentoLabels[$movimentacao['forma_pagamento']] ?? $movimentacao['forma_pagamento']) : '' ?>
+                <?php if (!empty($movimentacao['comanda_codigo'])): ?>
+                  Comanda <?= h($movimentacao['comanda_codigo']) ?><?= !empty($movimentacao['forma_pagamento']) ? ' · ' . h($formasPagamentoLabels[$movimentacao['forma_pagamento']] ?? $movimentacao['forma_pagamento']) : '' ?>
                 <?php elseif (($movimentacao['origem'] ?? '') === 'sugerido_atendimento'): ?>
                   Atendimento
                 <?php else: ?>
@@ -875,11 +790,11 @@ require __DIR__ . '/../includes/app_navigation.php';
               <td class="px-4 py-3 font-medium text-gray-800"><?= h($movimentacao['descricao']) ?></td>
               <td class="px-4 py-3 text-gray-600"><?= h($movimentacao['categoria'] ?: '—') ?></td>
               <td class="px-4 py-3 text-gray-600"><?= h($movimentacao['responsavel'] ?: '—') ?></td>
-              <td class="px-4 py-3 text-gray-600">#<?= (int) $movimentacao['caixa_id'] ?></td>
+              <td class="px-4 py-3 font-mono text-gray-600"><?= h($movimentacao['caixa_codigo']) ?></td>
               <td class="whitespace-nowrap px-4 py-3 text-right font-semibold <?= $movimentacao['tipo'] === 'entrada' ? 'text-emerald-700' : 'text-amber-700' ?>"><?= $movimentacao['tipo'] === 'saida' ? '− ' : '+ ' ?>R$ <?= number_format((float) $movimentacao['valor'], 2, ',', '.') ?></td>
             </tr>
           <?php endforeach; ?>
-          <?php if (!$movimentacoes): ?><tr><td colspan="8" class="px-4 py-12 text-center text-sm text-gray-500">Nenhuma movimentação encontrada para os filtros selecionados.</td></tr><?php endif; ?>
+          <?php if (!$movimentacoes): ?><tr><td colspan="9" class="px-4 py-12 text-center text-sm text-gray-500">Nenhuma movimentação encontrada para os filtros selecionados.</td></tr><?php endif; ?>
         </tbody>
       </table>
     </div>
@@ -887,7 +802,7 @@ require __DIR__ . '/../includes/app_navigation.php';
 
   <?php if ($comandaEdicao): ?>
     <section class="rounded-xl border bg-white p-5 shadow-sm">
-      <h2 class="mb-3 font-semibold">Editar observação da comanda #<?= (int) $comandaEdicao['id'] ?></h2>
+      <h2 class="mb-3 font-semibold">Editar observação da comanda <?= h($comandaEdicao['codigo']) ?></h2>
       <form method="post" class="flex flex-col gap-3 sm:flex-row">
         <input type="hidden" name="csrf_token" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="acao" value="editar"><input type="hidden" name="comanda_id" value="<?= (int) $comandaEdicao['id'] ?>">
         <input maxlength="255" name="observacao" value="<?= h($comandaEdicao['observacao']) ?>" placeholder="Observação (opcional)" class="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm">
@@ -907,7 +822,7 @@ require __DIR__ . '/../includes/app_navigation.php';
       <select required name="agendamento_id" class="min-w-0 flex-1 rounded-lg border px-3 py-2 text-sm">
         <option value="">Selecione cliente e atendimento</option>
         <?php foreach ($agendamentosSemComanda as $agendamento): ?>
-          <option value="<?= (int) $agendamento['id'] ?>"><?= h($agendamento['data_hora'] . ' · ' . $agendamento['cliente'] . ' · ' . $agendamento['servico'] . ' · R$ ' . number_format((float) $agendamento['preco'], 2, ',', '.')) ?></option>
+          <option value="<?= (int) $agendamento['id'] ?>"><?= h($agendamento['codigo'] . ' · ' . $agendamento['data_hora'] . ' · ' . $agendamento['cliente'] . ' · ' . $agendamento['servico'] . ' · R$ ' . number_format((float) $agendamento['preco'], 2, ',', '.')) ?></option>
         <?php endforeach; ?>
       </select>
       <button <?= !$agendamentosSemComanda ? 'disabled' : '' ?> class="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-700 disabled:cursor-not-allowed disabled:opacity-50">Abrir Comanda</button>
@@ -939,7 +854,7 @@ require __DIR__ . '/../includes/app_navigation.php';
             );
           ?>
             <tr data-row class="hover:bg-purple-50/50">
-              <td class="whitespace-nowrap px-4 py-3 font-medium">Nº <?= str_pad((string) $comanda['id'], 4, '0', STR_PAD_LEFT) ?></td>
+              <td class="whitespace-nowrap px-4 py-3 font-mono font-medium"><?= h($comanda['codigo']) ?></td>
               <td class="px-4 py-3"><?= h($comanda['cliente_nome']) ?></td>
               <td class="whitespace-nowrap px-4 py-3 text-gray-600"><?= h((new DateTimeImmutable($comanda['aberta_em']))->format('d/m/Y H:i')) ?></td>
               <td class="max-w-xs px-4 py-3 text-gray-600"><?= h($comanda['itens'] ?: 'Sem itens') ?></td>

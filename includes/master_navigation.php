@@ -1,5 +1,6 @@
 <?php
 $masterNome = trim((string) ($_SESSION['nome'] ?? ''));
+$masterCodigo = (string) ($_SESSION['codigo_master'] ?? '');
 $masterCurrentPage = (string) ($masterCurrentPage ?? '');
 $masterPageTitle = (string) ($masterPageTitle ?? 'Painel Master');
 $masterPageSubtitle = (string) ($masterPageSubtitle ?? '');
@@ -67,7 +68,7 @@ $masterIcons = [
     </nav>
     <div class="app-shell-account">
       <span class="app-shell-account__avatar" aria-hidden="true"><?= htmlspecialchars(function_exists('mb_substr') ? mb_substr($masterNome, 0, 1) : substr($masterNome, 0, 1), ENT_QUOTES, 'UTF-8') ?></span>
-      <span class="app-shell-account__name"><?= htmlspecialchars($masterNome, ENT_QUOTES, 'UTF-8') ?></span>
+      <span class="app-shell-account__name"><?= htmlspecialchars($masterNome, ENT_QUOTES, 'UTF-8') ?><?php if ($masterCodigo !== ''): ?><small class="block font-mono text-xs opacity-70">Código <?= htmlspecialchars($masterCodigo, ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?></span>
       <a href="/includes/logout.php">Sair</a>
     </div>
   </div>

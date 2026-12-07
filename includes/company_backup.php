@@ -479,6 +479,16 @@ function escreverBackupEmpresaJson(PDO $pdo, int $companyId, $stream): void
                 if ($file !== null) {
                     $uploadedFiles[$file['path']] = $file['file_path'];
                 }
+            } elseif ($tableName === 'categorias_servicos' && !empty($row['foto_url'])) {
+                $file = companyBackupResolveUpload((string) $row['foto_url'], 'categorias-servicos');
+                if ($file !== null) {
+                    $uploadedFiles[$file['path']] = $file['file_path'];
+                }
+            } elseif ($tableName === 'servicos' && !empty($row['foto_url'])) {
+                $file = companyBackupResolveUpload((string) $row['foto_url'], 'servicos');
+                if ($file !== null) {
+                    $uploadedFiles[$file['path']] = $file['file_path'];
+                }
             }
         }
         companyBackupWrite($stream, ']');

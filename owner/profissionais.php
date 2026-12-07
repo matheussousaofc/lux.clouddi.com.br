@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/theme.php';
+require_once __DIR__ . '/../includes/cadastro_codigos.php';
 exigirOwner();
 
 $pdo = getDB();
@@ -36,13 +37,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_p
             if ($limite !== null && (int) $stmt->fetchColumn() >= $limite) {
                 $erro = 'O limite de profissionais ativos do plano foi atingido.';
             } else {
-                $hash = password_hash($senha, PASSWORD_DEFAULT);
-                $stmt = $pdo->prepare('
-                    INSERT INTO profissionais (company_id, nome, email, senha_hash, status, pode_gerenciar_agenda_geral)
-                    VALUES (?, ?, ?, ?, "ativo", ?)
-                ');
-                $stmt->execute([$companyId, $nome, $email, $hash, $podeGerenciarAgendaGeral]);
-                $sucesso = 'Profissional cadastrado com sucesso. O acesso já pode ser utilizado.';
+                try {
+                    $hash = password_hash($senha, PASSWORD_DEFAULT);
+                    $codigo = proximoCodigoCadastro($pdo, 'profissionais');
+                    $stmt = $pdo->prepare('
+                        INSERT INTO profissionais (codigo, company_id, nome, email, senha_hash, status, pode_gerenciar_agenda_geral)
+                        VALUES (?, ?, ?, ?, ?, "ativo", ?)
+                    ');
+                    $stmt->execute([$codigo, $companyId, $nome, $email, $hash, $podeGerenciarAgendaGeral]);
+                    $sucesso = 'Profissional cadastrado com sucesso. Código: ' . $codigo . '.';
+                } catch (CadastroCodigoException $e) {
+                    $erro = $e->getMessage();
+                } catch (Throwable $e) {
+                    error_log('Erro ao cadastrar profissional: ' . $e->getMessage());
+                    $erro = 'Não foi possível cadastrar o profissional.';
+                }
             }
         }
     }
@@ -165,6 +174,7 @@ require __DIR__ . '/../includes/app_navigation.php';
         <thead>
           <tr class="text-left text-gray-500 border-b">
             <th class="py-2 pr-4">Nome</th>
+            <th class="py-2 pr-4">Código</th>
             <th class="py-2 pr-4">E-mail</th>
             <th class="py-2 pr-4">Status</th>
             <th class="py-2 pr-4">Ação</th>
@@ -174,6 +184,7 @@ require __DIR__ . '/../includes/app_navigation.php';
           <?php foreach ($profissionais as $p): ?>
             <tr class="border-b last:border-0">
               <td class="py-2 pr-4 font-medium text-gray-800"><?= htmlspecialchars($p['nome']) ?></td>
+              <td class="py-2 pr-4 font-mono text-gray-600"><?= htmlspecialchars($p['codigo'], ENT_QUOTES, 'UTF-8') ?></td>
               <td class="py-2 pr-4 text-gray-600"><?= htmlspecialchars($p['email']) ?></td>
               <td class="py-2 pr-4">
                 <span class="px-2 py-1 rounded-full text-xs font-medium <?= $p['status'] === 'ativo' ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600' ?>">

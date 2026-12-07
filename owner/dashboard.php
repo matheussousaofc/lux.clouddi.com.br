@@ -36,7 +36,7 @@ if ($tipoUsuario === 'owner') {
 
 $pdo = getDB();
 $stmt = $pdo->prepare('
-    SELECT id, nome_fantasia, plano, status_mensalidade
+    SELECT id, nome_fantasia, plano, status_mensalidade, configuracao_inicial_concluida
     FROM companies
     WHERE id = ? AND ativo = 1
 ');
@@ -178,7 +178,21 @@ $servicoSelect = $agendamentoServicosExiste
                 WHERE ags.agendamento_id = a.id), s.nome)'
     : 's.nome';
 $stmt = $pdo->prepare("
-    SELECT a.id, a.data_hora_inicio, a.status, c.nome_completo AS cliente_nome,
+    SELECT a.id, a.codigo, a.data_hora_inicio, a.status,
+           c.codigo AS cliente_codigo, c.nome_completo AS cliente_nome,
+           $servicoSelect AS servico_nome, p.nome AS profissional_nome
+    FROM agendamentos a
+    JOIN clientes c ON c.id = a.cliente_id AND c.company_id = a.company_id
+    JOIN servicos s ON s.id = a.servico_id AND s.company_id = a.company_id
+    JOIN profissionais p ON p.id = a.profissional_id AND p.company_id = a.company_id
+    WHERE a.company_id = ? AND a.status <> 'cancelado'
+      AND a.data_hora_inicio >= ? AND a.data_hora_inicio < ?
+    ORDER BY a.data_hora_inicio
+");
+$stmt->execute([$companyId, $inicioHoje, $inicioAmanha]);
+$agendamentosDoDia = $stmt->fetchAll();
+$stmt = $pdo->prepare("
+    SELECT a.id, a.codigo, a.data_hora_inicio, a.status, c.nome_completo AS cliente_nome,
            $servicoSelect AS servico_nome, p.nome AS profissional_nome
     FROM agendamentos a
     JOIN clientes c ON c.id = a.cliente_id AND c.company_id = a.company_id
@@ -193,7 +207,7 @@ $stmt = $pdo->prepare("
 $stmt->execute([$companyId]);
 $proximosAgendamentos = $stmt->fetchAll();
 $stmt = $pdo->prepare("
-    SELECT a.id, a.data_hora_inicio, a.status, c.nome_completo AS cliente_nome,
+    SELECT a.id, a.codigo, a.data_hora_inicio, a.status, c.nome_completo AS cliente_nome,
            $servicoSelect AS servico_nome, p.nome AS profissional_nome
     FROM agendamentos a
     JOIN clientes c ON c.id = a.cliente_id AND c.company_id = a.company_id
@@ -266,6 +280,20 @@ $passosConfiguracao = [
 ];
 $passosConfiguracaoConcluidos = count(array_filter($passosConfiguracao, static fn(array $passo): bool => $passo['concluido']));
 $percentualConfiguracao = (int) round($passosConfiguracaoConcluidos / count($passosConfiguracao) * 100);
+$configuracaoInicialConcluida = (int) $empresa['configuracao_inicial_concluida'] === 1;
+if (
+    $ehOwner
+    && !$configuracaoInicialConcluida
+    && $passosConfiguracaoConcluidos === count($passosConfiguracao)
+) {
+    $stmt = $pdo->prepare('
+        UPDATE companies
+        SET configuracao_inicial_concluida = 1
+        WHERE id = ? AND configuracao_inicial_concluida = 0
+    ');
+    $stmt->execute([$companyId]);
+    $configuracaoInicialConcluida = true;
+}
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -302,6 +330,49 @@ $percentualConfiguracao = (int) round($passosConfiguracaoConcluidos / count($pas
         </div>
       </section>
 
+      <section id="today-appointments" class="overflow-hidden rounded-xl border border-slate-200 bg-white" aria-labelledby="today-appointments-title">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-4">
+          <div>
+            <h2 id="today-appointments-title" class="text-sm font-semibold text-slate-900">Agenda de hoje</h2>
+            <p class="mt-1 text-xs text-slate-400"><?= (new DateTimeImmutable('today'))->format('d/m/Y') ?> · <?= count($agendamentosDoDia) ?> atendimento(s)</p>
+          </div>
+          <a href="/owner/agenda.php" class="text-xs font-medium text-indigo-600 hover:text-indigo-700">Abrir agenda →</a>
+        </div>
+        <?php if (!$agendamentosDoDia): ?>
+          <p class="px-5 py-10 text-center text-sm text-slate-400">Nenhum atendimento agendado para hoje.</p>
+        <?php else: ?>
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[720px] text-left text-sm">
+              <thead class="bg-slate-50 text-xs text-slate-500">
+                <tr>
+                  <th scope="col" class="px-5 py-3 font-medium">Horário</th>
+                  <th scope="col" class="px-5 py-3 font-medium">Atendimento</th>
+                  <th scope="col" class="px-5 py-3 font-medium">Cliente</th>
+                  <th scope="col" class="px-5 py-3 font-medium">Serviço</th>
+                  <th scope="col" class="px-5 py-3 font-medium">Profissional</th>
+                  <th scope="col" class="px-5 py-3 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100">
+                <?php foreach ($agendamentosDoDia as $agendamento): ?>
+                  <tr class="hover:bg-slate-50">
+                    <td class="whitespace-nowrap px-5 py-3 font-semibold text-slate-800"><?= h((new DateTimeImmutable($agendamento['data_hora_inicio']))->format('H:i')) ?></td>
+                    <td class="whitespace-nowrap px-5 py-3 font-mono text-slate-600"><?= h($agendamento['codigo']) ?></td>
+                    <td class="px-5 py-3">
+                      <span class="font-medium text-slate-800"><?= h($agendamento['cliente_nome']) ?></span>
+                      <span class="mt-0.5 block font-mono text-xs text-slate-400"><?= h($agendamento['cliente_codigo']) ?></span>
+                    </td>
+                    <td class="px-5 py-3 text-slate-600"><?= h($agendamento['servico_nome']) ?></td>
+                    <td class="px-5 py-3 text-slate-600"><?= h($agendamento['profissional_nome']) ?></td>
+                    <td class="px-5 py-3"><span class="rounded-full bg-indigo-50 px-2.5 py-1 text-xs text-indigo-700"><?= h($statusLabel[$agendamento['status']] ?? ucfirst($agendamento['status'])) ?></span></td>
+                  </tr>
+                <?php endforeach; ?>
+              </tbody>
+            </table>
+          </div>
+        <?php endif; ?>
+      </section>
+
       <?php if ($ehOwner): ?>
         <section class="dashboard-plan-banner<?= $assinaturaAtiva ? '' : ' is-attention' ?>" aria-label="Situação da assinatura">
           <span class="dashboard-plan-banner__icon" aria-hidden="true"><?= $assinaturaAtiva ? '✓' : '!' ?></span>
@@ -312,6 +383,7 @@ $percentualConfiguracao = (int) round($passosConfiguracaoConcluidos / count($pas
           <a href="/owner/assinatura.php">Ver assinatura</a>
         </section>
 
+        <?php if (!$configuracaoInicialConcluida): ?>
         <section class="dashboard-setup" aria-labelledby="dashboard-setup-title">
           <div class="dashboard-section-heading">
             <div>
@@ -336,6 +408,7 @@ $percentualConfiguracao = (int) round($passosConfiguracaoConcluidos / count($pas
             <?php endforeach; ?>
           </div>
         </section>
+        <?php endif; ?>
       <?php endif; ?>
 
       <section class="dashboard-shortcuts" aria-labelledby="dashboard-shortcuts-title">
@@ -456,11 +529,12 @@ $percentualConfiguracao = (int) round($passosConfiguracaoConcluidos / count($pas
             <p class="px-5 py-10 text-center text-sm text-slate-400">Nenhum atendimento futuro registrado para os próximos sete dias.</p>
           <?php else: ?>
             <div class="overflow-x-auto">
-              <table class="w-full min-w-[620px] text-left text-sm">
-                <thead class="bg-slate-50 text-xs text-slate-500"><tr><th class="px-5 py-3 font-medium">Data e hora</th><th class="px-5 py-3 font-medium">Cliente</th><th class="px-5 py-3 font-medium">Serviço</th><th class="px-5 py-3 font-medium">Profissional</th><th class="px-5 py-3 font-medium">Status</th></tr></thead>
+              <table class="w-full min-w-[720px] text-left text-sm">
+                <thead class="bg-slate-50 text-xs text-slate-500"><tr><th class="px-5 py-3 font-medium">Código</th><th class="px-5 py-3 font-medium">Data e hora</th><th class="px-5 py-3 font-medium">Cliente</th><th class="px-5 py-3 font-medium">Serviço</th><th class="px-5 py-3 font-medium">Profissional</th><th class="px-5 py-3 font-medium">Status</th></tr></thead>
                 <tbody class="divide-y divide-slate-100">
                   <?php foreach ($proximosAgendamentos as $agendamento): ?>
                     <tr class="hover:bg-slate-50">
+                      <td class="whitespace-nowrap px-5 py-3 font-mono text-slate-600"><?= h($agendamento['codigo']) ?></td>
                       <td class="whitespace-nowrap px-5 py-3 text-slate-600"><?= h((new DateTimeImmutable($agendamento['data_hora_inicio']))->format('d/m H:i')) ?></td>
                       <td class="px-5 py-3 font-medium text-slate-800"><?= h($agendamento['cliente_nome']) ?></td>
                       <td class="px-5 py-3 text-slate-600"><?= h($agendamento['servico_nome']) ?></td>
@@ -515,7 +589,7 @@ $percentualConfiguracao = (int) round($passosConfiguracaoConcluidos / count($pas
                   <?= h($dataAtendimento->format('d/m/Y · H:i')) ?>
                 </time>
                 <span class="dashboard-recent-copy">
-                  <strong><?= h($agendamento['cliente_nome']) ?></strong>
+                  <strong><?= h($agendamento['cliente_nome']) ?> · <?= h($agendamento['codigo']) ?></strong>
                   <span><?= h($agendamento['servico_nome']) ?> · <?= h($agendamento['profissional_nome']) ?></span>
                 </span>
                 <span class="dashboard-recent-status <?= h($statusClasse[$agendamento['status']] ?? 'dashboard-recent-status--scheduled') ?>">

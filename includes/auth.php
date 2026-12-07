@@ -124,7 +124,7 @@ function companyIdDoOwner(): int
 function loginMaster(string $email, string $senha): bool
 {
     $pdo = getDB();
-    $stmt = $pdo->prepare('SELECT id, nome, email, senha_hash FROM master_users WHERE email = ? LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, codigo, nome, email, senha_hash FROM master_users WHERE email = ? LIMIT 1');
     $stmt->execute([trim($email)]);
     $master = $stmt->fetch();
 
@@ -135,6 +135,7 @@ function loginMaster(string $email, string $senha): bool
     renovarSessaoAposLogin();
     $_SESSION['tipo'] = 'master';
     $_SESSION['master_id'] = (int) $master['id'];
+    $_SESSION['codigo_master'] = $master['codigo'];
     $_SESSION['nome'] = $master['nome'];
 
     return true;

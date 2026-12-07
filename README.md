@@ -13,7 +13,7 @@ Elas precisam estar definidas no processo PHP (PHP-FPM/Apache), não apenas no t
 
 Como credenciais já estiveram armazenadas no código do projeto, troque a senha do usuário do banco e atualize o ambiente de produção. Remover o valor do arquivo atual não o remove do histórico do Git.
 
-O arquivo `u121600320_lux.sql` é um dump MariaDB 11.8 e contém dados de exemplo. Importe-o somente em um banco novo ou após backup e conferência do destino; não o execute sobre uma base com dados que devam ser preservados. O dump inclui tabelas legadas em inglês e as tabelas portuguesas usadas pelo fluxo atual. Não remova essas tabelas sem confirmar dependências e dados existentes.
+O arquivo `database/u121600320_uply.sql` é um dump MariaDB 11.8, gerado em 04/12/2026, e contém dados de exemplo. Ele representa o schema-base atual e deve ser importado somente em um banco novo e vazio; para testes, use um banco descartável. Não o execute sobre uma base existente ou com dados que devam ser preservados. O dump inclui tabelas legadas em inglês e as tabelas portuguesas usadas pelo fluxo atual. Não remova essas tabelas sem confirmar dependências e dados existentes.
 
 Para gerar um hash de senha master, execute `php gerar-hash.php` em um terminal e informe a senha pela entrada padrão. O script não funciona via web.
 
@@ -27,15 +27,21 @@ Para gerar um hash de senha master, execute `php gerar-hash.php` em um terminal 
 - Mantenha TLS ativo. No Apache, o `.htaccess` bloqueia a execução de extensões de script em `uploads`; em Nginx ou outro servidor, configure uma regra equivalente.
 - O `.htaccess` bloqueia downloads do dump SQL, arquivos de ambiente/documentação e execução de scripts em `uploads`; ele só protege implantações Apache. Em Nginx, configure regras equivalentes e prefira apontar a raiz pública para uma pasta dedicada sem o dump, os arquivos de migração e demais arquivos de desenvolvimento.
 
-Para desenvolvimento local, configure o banco e aplique a migração primeiro; depois inicie o servidor PHP apenas na máquina local com `php -S 127.0.0.1:8000 -t .`. O servidor embutido do PHP não deve ser usado como servidor de produção.
+Para desenvolvimento local, crie um banco MariaDB descartável, importe nele `database/u121600320_uply.sql` e configure as credenciais do PHP. Depois, inicie o servidor PHP apenas na máquina local com `php -S 127.0.0.1:8000 -t .`. O servidor embutido do PHP não deve ser usado como servidor de produção.
 
-## Funcionalidades recentes e migração
+## Schema e alterações de banco
 
-As telas ampliadas de agenda, configurações, equipe, comandas e gestão de planos dependem do schema aditivo em `database/migrations/2026-12-01-saas-features.sql`. Faça backup e confirme o banco de destino antes de executar a migração; ela foi escrita para MariaDB e deve ser aplicada uma única vez. Não foi aplicada automaticamente e não altera/remover registros existentes, mas cria tabelas e colunas necessárias às novas telas.
+O dump-base inclui estruturas usadas por funcionalidades atuais, entre elas configurações da empresa, planos e assinaturas, campos de observação dos agendamentos, data de nascimento opcional dos clientes e vínculo entre pagamentos de comanda e lançamentos de caixa. Esses elementos no dump não constituem uma migração para bancos existentes.
 
-Para sincronizar novos recebimentos de comandas com o caixa, aplique também `database/migrations/2026-12-02-comanda-cash-sync.sql` após a migração anterior e antes de publicar o código atualizado. Ela adiciona uma referência opcional e única entre um pagamento de comanda e seu lançamento de entrada, sem apagar ou reescrever pagamentos existentes. O histórico anterior permanece sem vínculo e não é importado automaticamente para evitar duplicidades; a tela Financeiro informa os pagamentos históricos ainda não associados ao caixa.
+Toda alteração futura de schema deve incluir uma migração incremental compatível com instalações existentes, além da atualização do dump-base para bancos novos. A migração precisa documentar pré-requisitos, ordem de aplicação e validação em banco descartável; não deve ser aplicada automaticamente pela aplicação.
 
-Para habilitar o cancelamento de agendamentos com motivo e permitir clientes sem data de nascimento, aplique `database/migrations/2026-12-03-agendamento-cancelamento-e-cliente.sql` depois das migrações anteriores e antes de publicar o código atualizado. Ela adiciona as observações aos agendamentos e torna a data de nascimento do cliente anulável, preservando os dados existentes.
+Os registros de clientes usam códigos numéricos únicos de seis dígitos; os demais tipos cadastráveis usam cinco dígitos. Os zeros à esquerda fazem parte do código. Esses códigos são referências de exibição e busca: as chaves primárias e estrangeiras continuam sendo os IDs internos. Para banco existente, faça backup e aplique as migrações em ordem antes de publicar o código: `database/migrations/2026-12-06-codigos-identificadores.sql`, `database/migrations/2026-12-06-servicos-categorias.sql`, `database/migrations/2026-12-06-dashboard-agenda-hoje.sql`, `database/migrations/2026-12-06-comandas-caixa-sincronizacao.sql` e `database/migrations/2026-12-06-agendamentos-financeiro.sql`. Valide-as em uma cópia descartável da base; a primeira migração interrompe a execução se algum tipo exceder seu limite. Bancos novos devem ser importados pelo dump-base atualizado, sem executar as migrações.
+
+O dashboard registra na empresa quando os primeiros passos de configuração forem concluídos, para não exibir novamente o tutorial. A primeira seção após a saudação resume os atendimentos do dia, em ordem cronológica.
+
+O catálogo de serviços permite cadastrar e editar categorias e serviços por empresa. As listagens permitem pesquisa, ordenação por coluna, exportação CSV e paginação local. A migração de catálogo converte os textos de categoria antigos em registros vinculados, mantendo também o campo legado de texto para compatibilidade. Fotos do catálogo são incluídas no backup por empresa. O pagamento antecipado via PIX permanece indisponível até existir configuração de recebimento, e adicionais ainda não são cadastráveis.
+
+Ao concluir um agendamento, o recebimento é lançado na comanda vinculada ou em uma nova comanda e sincronizado ao caixa; a taxa de comissão é registrada por serviço para preservar o histórico. O relatório separa comissões apuradas de pagamentos efetivamente lançados no caixa.
 
 A exclusão de um agendamento pede confirmação. Se houver itens de comanda associados, eles são preservados e desvinculados do agendamento; os pagamentos continuam ligados às comandas.
 
@@ -43,4 +49,4 @@ O painel Master permite cadastrar planos mensais, vincular empresas e alterar o 
 
 Na tela Master **Empresas**, a seção **Backup por empresa** gera e baixa um arquivo JSON dos registros associados à empresa escolhida, incluindo tabelas legadas, dependências vinculadas por relacionamento e fotos locais da empresa/equipe em Base64. A geração exige sessão Master e token CSRF, é transmitida sem salvar o arquivo em diretório público e não inclui usuários Master nem dados de outras empresas. Imagens externas permanecem como referências. O arquivo pode conter dados pessoais, informações financeiras e hashes de senha; proteja-o como dado confidencial. O sistema ainda não oferece uma rotina de restauração/importação desse JSON.
 
-O teste de integração de geração e isolamento está em `tests/company_backup_isolation.php`. Ele só executa quando `RUN_COMPANY_BACKUP_TESTS=1` e `DB_NAME` contém `test` como componente separado; use exclusivamente um banco MariaDB descartável com as migrações aplicadas.
+O teste de integração de geração e isolamento está em `tests/company_backup_isolation.php`. Ele só executa quando `RUN_COMPANY_BACKUP_TESTS=1` e `DB_NAME` contém `test` como componente separado; use exclusivamente um banco MariaDB descartável com o schema atual, por exemplo, preparado a partir do dump-base.

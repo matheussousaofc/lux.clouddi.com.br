@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/cadastro_codigos.php';
 iniciarSessao();
 
 // Só exige estar logado como owner (não exige empresa, pois é esta tela que a cria)
@@ -72,12 +73,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($erro === '') {
             try {
                 $pdo->beginTransaction();
+                $codigoEmpresa = proximoCodigoCadastro($pdo, 'companies');
 
                 $stmt = $pdo->prepare('
-                    INSERT INTO companies (nome_fantasia, telefone, email_contato, foto, cpf, status_mensalidade)
-                    VALUES (?, ?, ?, ?, ?, "suspensa")
+                    INSERT INTO companies (codigo, nome_fantasia, telefone, email_contato, foto, cpf, status_mensalidade)
+                    VALUES (?, ?, ?, ?, ?, ?, "suspensa")
                 ');
-                $stmt->execute([$nome, $telefone ?: null, $email ?: null, $fotoPath, $cpf ?: null]);
+                $stmt->execute([$codigoEmpresa, $nome, $telefone ?: null, $email ?: null, $fotoPath, $cpf ?: null]);
                 $companyId = (int) $pdo->lastInsertId();
 
                 $stmtSettings = $pdo->prepare('
@@ -99,7 +101,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->rollBack();
                 }
                 error_log('Erro ao cadastrar empresa: ' . $e->getMessage());
-                $erro = 'Erro ao salvar. Tente novamente.';
+                $erro = $e instanceof CadastroCodigoException
+                    ? $e->getMessage()
+                    : 'Erro ao salvar. Tente novamente.';
             }
         }
     }

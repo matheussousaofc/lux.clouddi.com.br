@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/theme.php';
+require_once __DIR__ . '/../includes/cadastro_codigos.php';
 exigirOwner();
 
 $pdo = getDB();
@@ -140,10 +141,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         $stmt = $pdo->prepare('
                             INSERT INTO business_hours
-                                (company_id, professional_id, dia_semana, hora_inicio, hora_fim)
-                            VALUES (?, NULL, ?, ?, ?)
+                                (codigo, company_id, professional_id, dia_semana, hora_inicio, hora_fim)
+                            VALUES (?, ?, NULL, ?, ?, ?)
                         ');
-                        $stmt->execute([$companyId, $diaSemana, $inicio, $fim]);
+                        $stmt->execute([
+                            proximoCodigoCadastro($pdo, 'business_hours'),
+                            $companyId,
+                            $diaSemana,
+                            $inicio,
+                            $fim,
+                        ]);
                     }
                 }
                 $pdo->commit();
@@ -153,7 +160,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->rollBack();
                 }
                 error_log('Erro ao salvar horários de funcionamento: ' . $e->getMessage());
-                $erro = 'Não foi possível salvar os horários.';
+                $erro = $e instanceof CadastroCodigoException
+                    ? $e->getMessage()
+                    : 'Não foi possível salvar os horários.';
             }
         }
     }

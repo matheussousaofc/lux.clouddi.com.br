@@ -18,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         renovarSessaoAposLogin();
         $_SESSION['tipo']       = 'owner';
         $_SESSION['owner_id']   = (int) $owner['id'];
+        $_SESSION['codigo_owner'] = $owner['codigo'];
         $_SESSION['nome']       = $owner['nome'];
         $_SESSION['company_id'] = $owner['company_id'] ? (int) $owner['company_id'] : null;
 

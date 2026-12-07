@@ -7,6 +7,7 @@ if (getenv('RUN_COMPANY_BACKUP_TESTS') !== '1') {
 
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/company_backup.php';
+require_once __DIR__ . '/../includes/cadastro_codigos.php';
 
 if (!defined('DB_NAME') || !preg_match('/(^|[_-])test($|[_-])/i', DB_NAME)) {
     fwrite(STDERR, "Teste interrompido: DB_NAME deve identificar explicitamente um banco de teste.\n");
@@ -25,10 +26,16 @@ $pdo->beginTransaction();
 $stream = null;
 
 try {
-    $companyInsert = $pdo->prepare('INSERT INTO companies (nome_fantasia) VALUES (?)');
-    $companyInsert->execute(['Teste de isolamento A ' . bin2hex(random_bytes(4))]);
+    $companyInsert = $pdo->prepare('INSERT INTO companies (codigo, nome_fantasia) VALUES (?, ?)');
+    $companyInsert->execute([
+        proximoCodigoCadastro($pdo, 'companies'),
+        'Teste de isolamento A ' . bin2hex(random_bytes(4)),
+    ]);
     $companyA = (int) $pdo->lastInsertId();
-    $companyInsert->execute(['Teste de isolamento B ' . bin2hex(random_bytes(4))]);
+    $companyInsert->execute([
+        proximoCodigoCadastro($pdo, 'companies'),
+        'Teste de isolamento B ' . bin2hex(random_bytes(4)),
+    ]);
     $companyB = (int) $pdo->lastInsertId();
 
     $settingsInsert = $pdo->prepare(
@@ -38,11 +45,47 @@ try {
     $settingsInsert->execute([$companyA]);
     $settingsInsert->execute([$companyB]);
 
+    $categoryInsert = $pdo->prepare(
+        'INSERT INTO categorias_servicos (codigo, company_id, nome) VALUES (?, ?, ?)'
+    );
+    $categoryInsert->execute([
+        proximoCodigoCadastro($pdo, 'categorias_servicos'),
+        $companyA,
+        'Categoria A',
+    ]);
+    $categoryA = (int) $pdo->lastInsertId();
+    $categoryInsert->execute([
+        proximoCodigoCadastro($pdo, 'categorias_servicos'),
+        $companyB,
+        'Categoria B',
+    ]);
+    $categoryB = (int) $pdo->lastInsertId();
+
+    $serviceInsert = $pdo->prepare(
+        'INSERT INTO servicos (codigo, company_id, nome, categoria, categoria_id)
+         VALUES (?, ?, ?, ?, ?)'
+    );
+    $serviceInsert->execute([
+        proximoCodigoCadastro($pdo, 'servicos'),
+        $companyA,
+        'Serviço A',
+        'Categoria A',
+        $categoryA,
+    ]);
+    $serviceInsert->execute([
+        proximoCodigoCadastro($pdo, 'servicos'),
+        $companyB,
+        'Serviço B',
+        'Categoria B',
+        $categoryB,
+    ]);
+
     $professionalInsert = $pdo->prepare(
-        'INSERT INTO profissionais (company_id, nome, email, senha_hash)
-         VALUES (?, ?, ?, ?)'
+        'INSERT INTO profissionais (codigo, company_id, nome, email, senha_hash)
+         VALUES (?, ?, ?, ?, ?)'
     );
     $professionalInsert->execute([
+        proximoCodigoCadastro($pdo, 'profissionais'),
         $companyA,
         'Profissional A',
         'backup-test-a-' . bin2hex(random_bytes(4)) . '@example.invalid',
@@ -50,6 +93,7 @@ try {
     ]);
     $professionalA = (int) $pdo->lastInsertId();
     $professionalInsert->execute([
+        proximoCodigoCadastro($pdo, 'profissionais'),
         $companyB,
         'Profissional B',
         'backup-test-b-' . bin2hex(random_bytes(4)) . '@example.invalid',
@@ -58,11 +102,11 @@ try {
     $professionalB = (int) $pdo->lastInsertId();
 
     $availabilityInsert = $pdo->prepare(
-        'INSERT INTO profissional_disponibilidade (profissional_id, dia_semana, hora_inicio, hora_fim)
-         VALUES (?, 1, "09:00:00", "17:00:00")'
+        'INSERT INTO profissional_disponibilidade (codigo, profissional_id, dia_semana, hora_inicio, hora_fim)
+         VALUES (?, ?, 1, "09:00:00", "17:00:00")'
     );
-    $availabilityInsert->execute([$professionalA]);
-    $availabilityInsert->execute([$professionalB]);
+    $availabilityInsert->execute([proximoCodigoCadastro($pdo, 'profissional_disponibilidade'), $professionalA]);
+    $availabilityInsert->execute([proximoCodigoCadastro($pdo, 'profissional_disponibilidade'), $professionalB]);
 
     $stream = fopen('php://temp', 'w+b');
     backupTestExpect($stream !== false, 'Não foi possível criar o fluxo temporário do teste.');
@@ -77,6 +121,22 @@ try {
     backupTestExpect(
         (int) $payload['tables']['companies'][0]['id'] === $companyA,
         'O backup contém uma empresa diferente da selecionada.'
+    );
+    backupTestExpect(
+        preg_match('/^\d{5}$/', (string) $payload['tables']['companies'][0]['codigo']) === 1,
+        'O backup não preservou o código numérico da empresa.'
+    );
+    backupTestExpect(
+        count($payload['tables']['categorias_servicos']) === 1
+            && (int) $payload['tables']['categorias_servicos'][0]['company_id'] === $companyA
+            && preg_match('/^\d{5}$/', (string) $payload['tables']['categorias_servicos'][0]['codigo']) === 1,
+        'O backup não isolou ou preservou o código da categoria da empresa.'
+    );
+    backupTestExpect(
+        count($payload['tables']['servicos']) === 1
+            && (int) $payload['tables']['servicos'][0]['company_id'] === $companyA
+            && $payload['tables']['servicos'][0]['nome'] === 'Serviço A',
+        'O backup não isolou corretamente o catálogo de serviços.'
     );
 
     foreach ($payload['tables'] as $rows) {
@@ -96,6 +156,10 @@ try {
         (int) $availability[0]['profissional_id'] === $professionalA
             && (int) $availability[0]['profissional_id'] !== $professionalB,
         'O backup incluiu disponibilidade de profissional de outra empresa.'
+    );
+    backupTestExpect(
+        preg_match('/^\d{5}$/', (string) $availability[0]['codigo']) === 1,
+        'O backup não preservou o código numérico da disponibilidade.'
     );
 
     fwrite(STDOUT, "OK: geração JSON e isolamento entre empresas verificados.\n");

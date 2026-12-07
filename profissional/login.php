@@ -43,6 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             renovarSessaoAposLogin();
             $_SESSION['tipo']            = 'profissional';
             $_SESSION['profissional_id']  = $prof['id'];
+            $_SESSION['codigo_profissional'] = $prof['codigo'];
             $_SESSION['company_id']       = $prof['company_id'];
             $_SESSION['nome']             = $prof['nome'];
 

@@ -24,11 +24,30 @@ SET time_zone = "+00:00";
 -- --------------------------------------------------------
 
 --
+-- Estrutura para tabela `categorias_servicos`
+--
+
+CREATE TABLE `categorias_servicos` (
+  `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `company_id` int(11) NOT NULL,
+  `nome` varchar(100) NOT NULL,
+  `descricao` text DEFAULT NULL,
+  `foto_url` varchar(255) DEFAULT NULL,
+  `observacoes` text DEFAULT NULL,
+  `status` enum('ativo','inativo') NOT NULL DEFAULT 'ativo',
+  `criado_em` timestamp NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- --------------------------------------------------------
+
+--
 -- Estrutura para tabela `agendamentos`
 --
 
 CREATE TABLE `agendamentos` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `profissional_id` int(11) NOT NULL,
   `servico_id` int(11) NOT NULL,
@@ -44,6 +63,7 @@ CREATE TABLE `agendamentos` (
   `atualizado_por_id` int(11) DEFAULT NULL,
   `atualizado_por_nome` varchar(150) DEFAULT NULL,
   `atualizado_em` datetime DEFAULT NULL,
+  `concluido_em` datetime DEFAULT NULL,
   `criado_em` timestamp NOT NULL DEFAULT current_timestamp(),
   `recurrence_id` int(11) DEFAULT NULL,
   `encaixe_forcado` tinyint(1) NOT NULL DEFAULT 0
@@ -57,12 +77,14 @@ CREATE TABLE `agendamentos` (
 
 CREATE TABLE `agendamento_servicos` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `agendamento_id` int(11) NOT NULL,
   `servico_id` int(11) NOT NULL,
   `profissional_id` int(11) NOT NULL,
   `ordem` smallint(5) UNSIGNED NOT NULL DEFAULT 1,
   `duracao_min` int(11) NOT NULL,
   `valor` decimal(10,2) NOT NULL,
+  `comissao_percentual` decimal(5,2) DEFAULT NULL,
   `data_hora_inicio` datetime NOT NULL,
   `data_hora_fim` datetime NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -75,6 +97,7 @@ CREATE TABLE `agendamento_servicos` (
 
 CREATE TABLE `agenda_bloqueios` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `profissional_id` int(11) DEFAULT NULL,
   `data_hora_inicio` datetime NOT NULL,
@@ -112,6 +135,7 @@ CREATE TABLE `appointments` (
 
 CREATE TABLE `appointment_recurrences` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `frequencia` enum('diaria','semanal','quinzenal','mensal') NOT NULL,
   `data_inicio` date NOT NULL,
@@ -144,6 +168,7 @@ CREATE TABLE `blocked_slots` (
 
 CREATE TABLE `business_hours` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `professional_id` int(11) DEFAULT NULL,
   `dia_semana` tinyint(4) NOT NULL,
@@ -159,6 +184,7 @@ CREATE TABLE `business_hours` (
 
 CREATE TABLE `cash_registers` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `aberto_por` int(11) NOT NULL,
   `data_abertura` datetime NOT NULL,
@@ -179,6 +205,7 @@ CREATE TABLE `cash_registers` (
 
 CREATE TABLE `cash_transactions` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `cash_register_id` int(11) NOT NULL,
   `appointment_id` int(11) DEFAULT NULL,
   `tipo` enum('entrada','saida') NOT NULL,
@@ -198,6 +225,7 @@ CREATE TABLE `cash_transactions` (
 
 CREATE TABLE `clientes` (
   `id` int(11) NOT NULL,
+  `codigo` char(6) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `whatsapp` varchar(20) NOT NULL,
   `nome_completo` varchar(150) NOT NULL,
@@ -230,6 +258,7 @@ CREATE TABLE `clients` (
 
 CREATE TABLE `comandas` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `cliente_id` int(11) NOT NULL,
   `status` enum('aberta','finalizada','cancelada') NOT NULL DEFAULT 'aberta',
@@ -250,6 +279,7 @@ CREATE TABLE `comandas` (
 
 CREATE TABLE `comanda_itens` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `comanda_id` int(11) NOT NULL,
   `agendamento_id` int(11) DEFAULT NULL,
   `servico_id` int(11) DEFAULT NULL,
@@ -267,6 +297,7 @@ CREATE TABLE `comanda_itens` (
 
 CREATE TABLE `comanda_pagamentos` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `comanda_id` int(11) NOT NULL,
   `forma_pagamento` enum('dinheiro','cartao_debito','cartao_credito','pix','outro') NOT NULL,
   `valor` decimal(10,2) NOT NULL,
@@ -283,6 +314,7 @@ CREATE TABLE `comanda_pagamentos` (
 
 CREATE TABLE `companies` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `nome_fantasia` varchar(160) NOT NULL,
   `slug` varchar(80) DEFAULT NULL,
   `razao_social` varchar(160) DEFAULT NULL,
@@ -291,6 +323,7 @@ CREATE TABLE `companies` (
   `foto` varchar(255) DEFAULT NULL,
   `cpf` varchar(14) DEFAULT NULL,
   `status_mensalidade` enum('ativa','atrasada','suspensa','cancelada') DEFAULT 'ativa',
+  `configuracao_inicial_concluida` tinyint(1) NOT NULL DEFAULT 0,
   `plano` varchar(80) DEFAULT NULL,
   `valor_mensalidade` decimal(10,2) DEFAULT NULL,
   `dia_vencimento` tinyint(4) DEFAULT NULL,
@@ -321,6 +354,7 @@ CREATE TABLE `company_settings` (
 
 CREATE TABLE `company_subscriptions` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `plan_id` int(11) NOT NULL,
   `status` enum('pendente','ativa','atrasada','suspensa','cancelada') NOT NULL DEFAULT 'pendente',
@@ -342,6 +376,7 @@ CREATE TABLE `company_subscriptions` (
 
 CREATE TABLE `master_users` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `nome` varchar(120) NOT NULL,
   `email` varchar(160) NOT NULL,
   `senha_hash` varchar(255) NOT NULL,
@@ -356,6 +391,7 @@ CREATE TABLE `master_users` (
 
 CREATE TABLE `owner_users` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) DEFAULT NULL,
   `nome` varchar(120) NOT NULL,
   `email` varchar(160) NOT NULL,
@@ -399,6 +435,7 @@ CREATE TABLE `professional_services` (
 
 CREATE TABLE `profissionais` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `nome` varchar(150) NOT NULL,
   `email` varchar(150) NOT NULL,
@@ -434,6 +471,7 @@ CREATE TABLE `profissionais` (
 
 CREATE TABLE `profissional_disponibilidade` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `profissional_id` int(11) NOT NULL,
   `dia_semana` tinyint(4) NOT NULL,
   `hora_inicio` time NOT NULL,
@@ -476,12 +514,20 @@ CREATE TABLE `services` (
 
 CREATE TABLE `servicos` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `company_id` int(11) NOT NULL,
   `nome` varchar(150) NOT NULL,
+  `descricao` text DEFAULT NULL,
   `duracao_min` int(11) NOT NULL DEFAULT 30,
   `preco` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `preco_sob_consulta` tinyint(1) NOT NULL DEFAULT 0,
+  `preco_a_partir` tinyint(1) NOT NULL DEFAULT 0,
+  `foto_url` varchar(255) DEFAULT NULL,
+  `observacoes` text DEFAULT NULL,
   `categoria` varchar(100) DEFAULT NULL,
+  `categoria_id` int(11) DEFAULT NULL,
   `status` enum('ativo','inativo') NOT NULL DEFAULT 'ativo',
+  `visivel_clientes` tinyint(1) NOT NULL DEFAULT 1,
   `criado_em` timestamp NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -493,6 +539,7 @@ CREATE TABLE `servicos` (
 
 CREATE TABLE `subscription_events` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `subscription_id` int(11) NOT NULL,
   `tipo_evento` varchar(80) NOT NULL,
   `status_anterior` varchar(20) DEFAULT NULL,
@@ -509,6 +556,7 @@ CREATE TABLE `subscription_events` (
 
 CREATE TABLE `subscription_plans` (
   `id` int(11) NOT NULL,
+  `codigo` char(5) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `nome` varchar(80) NOT NULL,
   `descricao` varchar(255) DEFAULT NULL,
   `valor_mensal` decimal(10,2) NOT NULL,
@@ -517,6 +565,35 @@ CREATE TABLE `subscription_plans` (
   `criado_em` datetime NOT NULL DEFAULT current_timestamp(),
   `atualizado_em` datetime DEFAULT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `cadastro_codigo_sequencias` (
+  `tipo` varchar(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `ultimo_numero` int(10) UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`tipo`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO `cadastro_codigo_sequencias` (`tipo`, `ultimo_numero`) VALUES
+  ('agendamentos', 0),
+  ('agendamento_servicos', 0),
+  ('agenda_bloqueios', 0),
+  ('appointment_recurrences', 0),
+  ('business_hours', 0),
+  ('categorias_servicos', 0),
+  ('cash_registers', 0),
+  ('cash_transactions', 0),
+  ('clientes', 0),
+  ('comandas', 0),
+  ('comanda_itens', 0),
+  ('comanda_pagamentos', 0),
+  ('companies', 0),
+  ('company_subscriptions', 0),
+  ('master_users', 0),
+  ('owner_users', 0),
+  ('profissionais', 0),
+  ('profissional_disponibilidade', 0),
+  ('servicos', 0),
+  ('subscription_events', 0),
+  ('subscription_plans', 0);
 
 --
 -- Índices para tabelas despejadas
@@ -531,6 +608,7 @@ ALTER TABLE `agendamentos`
   ADD KEY `fk_agendamentos_servico` (`servico_id`),
   ADD KEY `fk_agendamentos_cliente` (`cliente_id`),
   ADD KEY `idx_profissional_horario` (`profissional_id`,`data_hora_inicio`,`data_hora_fim`),
+  ADD KEY `idx_agendamentos_company_status_concluido` (`company_id`,`status`,`concluido_em`,`data_hora_inicio`),
   ADD KEY `fk_agendamentos_recurrence` (`recurrence_id`);
 
 --
@@ -653,6 +731,15 @@ ALTER TABLE `company_settings`
   ADD PRIMARY KEY (`company_id`);
 
 --
+-- Índices de tabela `categorias_servicos`
+--
+ALTER TABLE `categorias_servicos`
+  ADD PRIMARY KEY (`id`),
+  ADD UNIQUE KEY `uq_categorias_servicos_company_nome` (`company_id`,`nome`),
+  ADD UNIQUE KEY `uq_categorias_servicos_company_id_id` (`company_id`,`id`),
+  ADD KEY `idx_categorias_servicos_company` (`company_id`);
+
+--
 -- Índices de tabela `company_subscriptions`
 --
 ALTER TABLE `company_subscriptions`
@@ -722,7 +809,8 @@ ALTER TABLE `services`
 --
 ALTER TABLE `servicos`
   ADD PRIMARY KEY (`id`),
-  ADD KEY `company_id` (`company_id`);
+  ADD KEY `company_id` (`company_id`),
+  ADD KEY `idx_servicos_categoria` (`company_id`,`categoria_id`);
 
 --
 -- Índices de tabela `subscription_events`
@@ -746,6 +834,11 @@ ALTER TABLE `subscription_plans`
 -- AUTO_INCREMENT de tabela `agendamentos`
 --
 ALTER TABLE `agendamentos`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+
+-- AUTO_INCREMENT de tabela `categorias_servicos`
+--
+ALTER TABLE `categorias_servicos`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
 
 --
@@ -1038,6 +1131,12 @@ ALTER TABLE `profissionais`
   ADD CONSTRAINT `fk_profissionais_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE;
 
 --
+-- Restrições para tabelas `categorias_servicos`
+--
+ALTER TABLE `categorias_servicos`
+  ADD CONSTRAINT `fk_categorias_servicos_company` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE;
+
+--
 -- Restrições para tabelas `profissional_disponibilidade`
 --
 ALTER TABLE `profissional_disponibilidade`
@@ -1060,13 +1159,37 @@ ALTER TABLE `services`
 -- Restrições para tabelas `servicos`
 --
 ALTER TABLE `servicos`
-  ADD CONSTRAINT `servicos_ibfk_1` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE;
+  ADD CONSTRAINT `servicos_ibfk_1` FOREIGN KEY (`company_id`) REFERENCES `companies` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_servicos_categoria_company` FOREIGN KEY (`company_id`,`categoria_id`) REFERENCES `categorias_servicos` (`company_id`,`id`);
 
 --
 -- Restrições para tabelas `subscription_events`
 --
 ALTER TABLE `subscription_events`
   ADD CONSTRAINT `fk_subscription_events_subscription` FOREIGN KEY (`subscription_id`) REFERENCES `company_subscriptions` (`id`);
+
+ALTER TABLE `agendamentos` ADD UNIQUE KEY `uq_agendamentos_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_agendamentos` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `categorias_servicos` ADD UNIQUE KEY `uq_categorias_servicos_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_categorias_servicos` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `agendamento_servicos` ADD UNIQUE KEY `uq_agendamento_servicos_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_agendamento_servicos` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `agenda_bloqueios` ADD UNIQUE KEY `uq_agenda_bloqueios_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_agenda_bloqueios` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `appointment_recurrences` ADD UNIQUE KEY `uq_appointment_recurrences_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_appointment_recurrences` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `business_hours` ADD UNIQUE KEY `uq_business_hours_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_business_hours` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `cash_registers` ADD UNIQUE KEY `uq_cash_registers_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_cash_registers` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `cash_transactions` ADD UNIQUE KEY `uq_cash_transactions_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_cash_transactions` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `clientes` ADD UNIQUE KEY `uq_clientes_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_clientes` CHECK (`codigo` REGEXP '^[0-9]{6}$');
+ALTER TABLE `comandas` ADD UNIQUE KEY `uq_comandas_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_comandas` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `comanda_itens` ADD UNIQUE KEY `uq_comanda_itens_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_comanda_itens` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `comanda_pagamentos` ADD UNIQUE KEY `uq_comanda_pagamentos_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_comanda_pagamentos` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `companies` ADD UNIQUE KEY `uq_companies_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_companies` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `company_subscriptions` ADD UNIQUE KEY `uq_company_subscriptions_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_company_subscriptions` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `master_users` ADD UNIQUE KEY `uq_master_users_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_master_users` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `owner_users` ADD UNIQUE KEY `uq_owner_users_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_owner_users` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `profissionais` ADD UNIQUE KEY `uq_profissionais_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_profissionais` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `profissional_disponibilidade` ADD UNIQUE KEY `uq_profissional_disponibilidade_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_profissional_disponibilidade` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `servicos` ADD UNIQUE KEY `uq_servicos_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_servicos` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `subscription_events` ADD UNIQUE KEY `uq_subscription_events_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_subscription_events` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+ALTER TABLE `subscription_plans` ADD UNIQUE KEY `uq_subscription_plans_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_subscription_plans` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+
 COMMIT;
 
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;

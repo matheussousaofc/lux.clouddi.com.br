@@ -2,19 +2,27 @@
 $appTipo = (string) ($_SESSION['tipo'] ?? '');
 $appEhOwner = $appTipo === 'owner';
 $appNome = trim((string) ($_SESSION['nome'] ?? ''));
+$appCodigo = (string) ($_SESSION[$appEhOwner ? 'codigo_owner' : 'codigo_profissional'] ?? '');
 $appCurrentPage = (string) ($appCurrentPage ?? '');
 $appCompanyName = '';
+$appCompanyCode = '';
 if (isset($empresa) && is_array($empresa)) {
     $appCompanyName = trim((string) ($empresa['nome_fantasia'] ?? ''));
+    $appCompanyCode = (string) ($empresa['codigo'] ?? '');
 }
 if ($appCompanyName === '' && isset($config) && is_array($config)) {
     $appCompanyName = trim((string) ($config['nome_fantasia'] ?? ''));
 }
+$appCompanyCode = $appCompanyCode !== '' ? $appCompanyCode : (string) ($config['codigo'] ?? '');
 $appCompanyId = (int) ($_SESSION['company_id'] ?? 0);
-if ($appCompanyName === '' && $appCompanyId > 0 && function_exists('getDB')) {
-    $stmtEmpresaMenu = getDB()->prepare('SELECT nome_fantasia FROM companies WHERE id = ? AND ativo = 1 LIMIT 1');
+if (($appCompanyName === '' || $appCompanyCode === '') && $appCompanyId > 0 && function_exists('getDB')) {
+    $stmtEmpresaMenu = getDB()->prepare('SELECT codigo, nome_fantasia FROM companies WHERE id = ? AND ativo = 1 LIMIT 1');
     $stmtEmpresaMenu->execute([$appCompanyId]);
-    $appCompanyName = trim((string) ($stmtEmpresaMenu->fetchColumn() ?: ''));
+    $empresaMenu = $stmtEmpresaMenu->fetch();
+    if ($empresaMenu) {
+        $appCompanyName = trim((string) $empresaMenu['nome_fantasia']);
+        $appCompanyCode = (string) $empresaMenu['codigo'];
+    }
 }
 $appIcons = [
     'dashboard' => '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1V10Z"/>',
@@ -67,6 +75,7 @@ if ($appEhOwner) {
                 'icon' => 'servicos',
                 'children' => [
                     ['id' => 'servicos', 'label' => 'Gerenciar serviços', 'href' => '/owner/servicos.php'],
+                    ['id' => 'categorias', 'label' => 'Categorias', 'href' => '/owner/categorias.php'],
                 ],
             ],
             ['id' => 'equipe', 'label' => 'Profissionais', 'href' => '/owner/profissionais.php', 'icon' => 'equipe'],
@@ -76,7 +85,7 @@ if ($appEhOwner) {
         'label' => 'Gestão',
         'items' => [
             ['id' => 'financeiro', 'label' => 'Financeiro', 'href' => '/owner/financeiro.php', 'icon' => 'financeiro'],
-            ['id' => 'relatorios', 'label' => 'Relatórios', 'icon' => 'relatorios', 'disabled' => true],
+            ['id' => 'relatorios', 'label' => 'Relatórios', 'href' => '/owner/relatorios.php', 'icon' => 'relatorios'],
             ['id' => 'logs', 'label' => 'Logs', 'icon' => 'logs', 'disabled' => true],
             ['id' => 'configuracoes', 'label' => 'Configurações', 'href' => '/owner/configuracoes.php', 'icon' => 'configuracoes'],
             ['id' => 'plano', 'label' => 'Meu Plano', 'href' => '/owner/assinatura.php', 'icon' => 'plano'],
@@ -111,7 +120,7 @@ if ($appEhOwner) {
       </button>
     </div>
     <?php if ($appCompanyName !== ''): ?>
-      <div class="app-shell-company"><?= htmlspecialchars($appCompanyName, ENT_QUOTES, 'UTF-8') ?></div>
+      <div class="app-shell-company"><?= htmlspecialchars($appCompanyName, ENT_QUOTES, 'UTF-8') ?><?php if ($appCompanyCode !== ''): ?><small class="ml-2 font-mono opacity-70"><?= htmlspecialchars($appCompanyCode, ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?></div>
     <?php endif; ?>
   </div>
   <div class="app-shell-drawer" id="appShellDrawer">
@@ -159,7 +168,7 @@ if ($appEhOwner) {
     </nav>
     <div class="app-shell-account">
       <span class="app-shell-account__avatar" aria-hidden="true"><?= htmlspecialchars(function_exists('mb_substr') ? mb_substr($appNome, 0, 1) : substr($appNome, 0, 1), ENT_QUOTES, 'UTF-8') ?></span>
-      <span class="app-shell-account__name"><?= htmlspecialchars($appNome, ENT_QUOTES, 'UTF-8') ?></span>
+      <span class="app-shell-account__name"><?= htmlspecialchars($appNome, ENT_QUOTES, 'UTF-8') ?><?php if ($appCodigo !== ''): ?><small class="block font-mono text-xs opacity-70">Código <?= htmlspecialchars($appCodigo, ENT_QUOTES, 'UTF-8') ?></small><?php endif; ?></span>
       <a href="/includes/logout.php">Sair</a>
     </div>
   </div>

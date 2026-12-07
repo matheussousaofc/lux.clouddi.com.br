@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/company_backup.php';
+require_once __DIR__ . '/../includes/cadastro_codigos.php';
 exigirMaster();
 
 $pdo = getDB();
@@ -49,13 +50,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
                 $erro = 'Já existe um proprietário cadastrado com esse e-mail.';
             } else {
                 $pdo->beginTransaction();
+                $codigoEmpresa = proximoCodigoCadastro($pdo, 'companies');
 
                 $stmt = $pdo->prepare('
                     INSERT INTO companies
-                        (nome_fantasia, razao_social, telefone, email_contato, status_mensalidade, plano, valor_mensalidade, dia_vencimento)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                        (codigo, nome_fantasia, razao_social, telefone, email_contato, status_mensalidade, plano, valor_mensalidade, dia_vencimento)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ');
                 $stmt->execute([
+                    $codigoEmpresa,
                     $nome_fantasia,
                     $razao_social ?: null,
                     $telefone ?: null,
@@ -68,11 +71,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
                 $company_id = (int) $pdo->lastInsertId();
 
                 $hash = password_hash($owner_senha, PASSWORD_DEFAULT);
+                $codigoOwner = proximoCodigoCadastro($pdo, 'owner_users');
                 $stmtOwner = $pdo->prepare('
-                    INSERT INTO owner_users (company_id, nome, email, senha_hash)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO owner_users (codigo, company_id, nome, email, senha_hash)
+                    VALUES (?, ?, ?, ?, ?)
                 ');
-                $stmtOwner->execute([$company_id, $owner_nome, $owner_email, $hash]);
+                $stmtOwner->execute([$codigoOwner, $company_id, $owner_nome, $owner_email, $hash]);
 
                 // Configuração padrão de agenda (intervalo 30min)
                 $stmtSettings = $pdo->prepare('
@@ -82,14 +86,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
                 $stmtSettings->execute([$company_id]);
 
                 $pdo->commit();
-                $sucesso = 'Empresa e acesso do proprietário criados com sucesso.';
+                $sucesso = 'Empresa e acesso do proprietário criados. Códigos: empresa ' . $codigoEmpresa
+                    . ' · proprietário ' . $codigoOwner . '.';
             }
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
             error_log('Erro ao criar empresa: ' . $e->getMessage());
-            $erro = 'Erro ao salvar. Tente novamente.';
+            $erro = $e instanceof CadastroCodigoException
+                ? $e->getMessage()
+                : 'Erro ao salvar. Tente novamente.';
         }
     }
 }
@@ -127,10 +134,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualiz
                         $novo_status, $assinatura['id'],
                     ]);
                     $stmt = $pdo->prepare('
-                        INSERT INTO subscription_events (subscription_id, tipo_evento, status_anterior, status_novo)
-                        VALUES (?, "status_atualizado_manualmente", ?, ?)
+                        INSERT INTO subscription_events (codigo, subscription_id, tipo_evento, status_anterior, status_novo)
+                        VALUES (?, ?, "status_atualizado_manualmente", ?, ?)
                     ');
-                    $stmt->execute([$assinatura['id'], $assinatura['status'], $novo_status]);
+                    $stmt->execute([
+                        proximoCodigoCadastro($pdo, 'subscription_events'),
+                        $assinatura['id'],
+                        $assinatura['status'],
+                        $novo_status,
+                    ]);
                 }
             }
             $pdo->commit();
@@ -362,6 +374,7 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
         <table class="w-full text-sm">
           <thead>
             <tr class="text-left text-slate-400 bg-slate-50 border-b border-slate-200">
+              <th class="py-3 px-6 font-medium">Código</th>
               <th class="py-3 px-6 font-medium">Empresa</th>
               <th class="py-3 px-6 font-medium">Plano</th>
               <th class="py-3 px-6 font-medium">Valor</th>
@@ -374,6 +387,7 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
           <tbody>
             <?php foreach ($empresas as $emp): ?>
               <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50/60 transition">
+                <td class="py-3 px-6 font-mono text-slate-600"><?= htmlspecialchars($emp['codigo'], ENT_QUOTES, 'UTF-8') ?></td>
                 <td class="py-3 px-6 font-medium text-slate-800"><?= htmlspecialchars($emp['nome_fantasia']) ?></td>
                 <td class="py-3 px-6 text-slate-500"><?= htmlspecialchars($emp['plano'] ?? '-') ?></td>
                 <td class="py-3 px-6 text-slate-500">

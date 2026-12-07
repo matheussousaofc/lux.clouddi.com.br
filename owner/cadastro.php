@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
+require_once __DIR__ . '/../includes/cadastro_codigos.php';
 iniciarSessao();
 
 $pdo = getDB();
@@ -20,19 +21,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             // Mesmo e-mail já existe: segue para login normal, conforme fluxo atual
             $erro = 'Este e-mail já está cadastrado. Faça login para continuar.';
         } else {
-            $hash = password_hash($senha, PASSWORD_DEFAULT);
-            // company_id fica NULL até o cadastro da empresa
-            $stmt = $pdo->prepare('INSERT INTO owner_users (company_id, nome, email, senha_hash) VALUES (NULL, ?, ?, ?)');
-            $stmt->execute([$nome, $email, $hash]);
+            try {
+                $hash = password_hash($senha, PASSWORD_DEFAULT);
+                $codigoOwner = proximoCodigoCadastro($pdo, 'owner_users');
+                // company_id fica NULL até o cadastro da empresa
+                $stmt = $pdo->prepare('INSERT INTO owner_users (codigo, company_id, nome, email, senha_hash) VALUES (?, NULL, ?, ?, ?)');
+                $stmt->execute([$codigoOwner, $nome, $email, $hash]);
 
-            renovarSessaoAposLogin();
-            $_SESSION['tipo']       = 'owner';
-            $_SESSION['owner_id']   = (int) $pdo->lastInsertId();
-            $_SESSION['nome']       = $nome;
-            $_SESSION['company_id'] = null;
+                renovarSessaoAposLogin();
+                $_SESSION['tipo']       = 'owner';
+                $_SESSION['owner_id']   = (int) $pdo->lastInsertId();
+                $_SESSION['nome']       = $nome;
+                $_SESSION['company_id'] = null;
+                $_SESSION['codigo_owner'] = $codigoOwner;
 
-            header('Location: /owner/empresa_cadastro.php');
-            exit;
+                header('Location: /owner/empresa_cadastro.php');
+                exit;
+            } catch (CadastroCodigoException $e) {
+                $erro = $e->getMessage();
+            } catch (Throwable $e) {
+                error_log('Erro ao criar conta de proprietário: ' . $e->getMessage());
+                $erro = 'Não foi possível criar a conta. Tente novamente.';
+            }
         }
     }
 }
