@@ -593,7 +593,7 @@ INSERT INTO `cadastro_codigo_sequencias` (`tipo`, `ultimo_numero`) VALUES
   ('profissional_disponibilidade', 0),
   ('servicos', 0),
   ('subscription_events', 0),
-  ('subscription_plans', 0);
+  ('subscription_plans', 3);
 
 --
 -- Índices para tabelas despejadas
@@ -1189,6 +1189,11 @@ ALTER TABLE `profissional_disponibilidade` ADD UNIQUE KEY `uq_profissional_dispo
 ALTER TABLE `servicos` ADD UNIQUE KEY `uq_servicos_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_servicos` CHECK (`codigo` REGEXP '^[0-9]{5}$');
 ALTER TABLE `subscription_events` ADD UNIQUE KEY `uq_subscription_events_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_subscription_events` CHECK (`codigo` REGEXP '^[0-9]{5}$');
 ALTER TABLE `subscription_plans` ADD UNIQUE KEY `uq_subscription_plans_codigo` (`codigo`), ADD CONSTRAINT `chk_codigo_subscription_plans` CHECK (`codigo` REGEXP '^[0-9]{5}$');
+
+INSERT INTO `subscription_plans` (`codigo`, `nome`, `valor_mensal`, `limite_profissionais`) VALUES
+  ('00001', 'Solo', 24.90, 1),
+  ('00002', 'Equipe', 59.90, 5),
+  ('00003', 'Completo', 119.90, NULL);
 
 COMMIT;
 

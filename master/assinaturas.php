@@ -16,43 +16,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exigirTokenCsrf();
     $acao = (string) ($_POST['acao'] ?? '');
 
-    if ($acao === 'criar_plano') {
-        $nome = trim((string) ($_POST['nome'] ?? ''));
-        $descricao = trim((string) ($_POST['descricao'] ?? ''));
-        $preco = filter_var($_POST['valor_mensal'] ?? null, FILTER_VALIDATE_FLOAT);
-        $limiteInformado = trim((string) ($_POST['limite_profissionais'] ?? ''));
-        $limite = $limiteInformado === '' ? null : filter_var($limiteInformado, FILTER_VALIDATE_INT);
-        if ($nome === '' || strlen($nome) > 80 || strlen($descricao) > 255 || $preco === false || $preco < 0
-            || ($limiteInformado !== '' && ($limite === false || $limite < 1))) {
-            $erro = 'Confira o nome, valor mensal e limite do plano.';
-        } else {
-            try {
-                $codigo = proximoCodigoCadastro($pdo, 'subscription_plans');
-                $stmt = $pdo->prepare('
-                    INSERT INTO subscription_plans (codigo, nome, descricao, valor_mensal, limite_profissionais)
-                    VALUES (?, ?, ?, ?, ?)
-                ');
-                $stmt->execute([$codigo, $nome, $descricao ?: null, $preco, $limite]);
-                $sucesso = 'Plano mensal criado. Código: ' . $codigo . '.';
-            } catch (CadastroCodigoException $e) {
-                $erro = $e->getMessage();
-            } catch (PDOException $e) {
-                if ($e->getCode() === '23000') {
-                    $erro = 'Já existe um plano com esse nome.';
-                } else {
-                    error_log('Erro ao criar plano: ' . $e->getMessage());
-                    $erro = 'Não foi possível criar o plano.';
-                }
-            }
-        }
-    } elseif ($acao === 'status_plano') {
-        $planoId = (int) ($_POST['plano_id'] ?? 0);
-        $ativo = (int) ($_POST['ativo'] ?? 0);
-        if ($planoId > 0 && in_array($ativo, [0, 1], true)) {
-            $stmt = $pdo->prepare('UPDATE subscription_plans SET ativo = ?, atualizado_em = NOW() WHERE id = ?');
-            $stmt->execute([$ativo, $planoId]);
-            $sucesso = 'Disponibilidade do plano atualizada.';
-        }
+    if (in_array($acao, ['criar_plano', 'editar_plano', 'excluir_plano', 'status_plano'], true)) {
+        http_response_code(403);
+        $erro = 'Os planos são fixos e só podem ser alterados no código-fonte.';
     } elseif ($acao === 'status_assinatura') {
         $subscriptionId = (int) ($_POST['subscription_id'] ?? 0);
         $status = (string) ($_POST['status'] ?? '');
@@ -217,26 +183,17 @@ $masterPageSubtitle = 'Gerencie planos e liberação manual de acesso.';
   <?php if ($erro): ?><p role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700"><?= h($erro) ?></p><?php endif; ?>
   <?php if ($sucesso): ?><p role="status" class="rounded-lg bg-green-50 p-3 text-sm text-green-700"><?= h($sucesso) ?></p><?php endif; ?>
 
-  <section class="rounded-xl border bg-white p-5 shadow-sm">
-    <h2 class="mb-4 font-semibold">Criar plano mensal</h2>
-    <form method="post" class="grid gap-4 md:grid-cols-4">
-      <input type="hidden" name="csrf_token" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="acao" value="criar_plano">
-      <label class="text-sm">Nome do plano *<input required maxlength="80" name="nome" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
-      <label class="text-sm">Valor mensal (R$) *<input required type="number" min="0" step="0.01" name="valor_mensal" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
-      <label class="text-sm">Limite de profissionais<input type="number" min="1" name="limite_profissionais" class="mt-1 w-full rounded-lg border px-3 py-2" placeholder="Sem limite"></label>
-      <label class="text-sm">Descrição<input maxlength="255" name="descricao" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
-      <button class="w-fit rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 md:col-span-4">Salvar plano</button>
-    </form>
-  </section>
-
   <section class="overflow-hidden rounded-xl border bg-white shadow-sm">
-    <h2 class="border-b px-5 py-4 font-semibold">Planos disponíveis (<?= count($planos) ?>)</h2>
+    <div class="border-b px-5 py-4">
+      <h2 class="font-semibold">Planos fixos (<?= count($planos) ?>)</h2>
+      <p class="mt-1 text-sm text-gray-500">Nome, preço, limite e disponibilidade são definidos no código-fonte. Para alterá-los, atualize a migração de planos e o dump-base.</p>
+    </div>
     <div class="overflow-x-auto">
       <table class="w-full min-w-[680px] text-left text-sm">
-        <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Plano</th><th class="px-5 py-3">Código</th><th class="px-5 py-3">Valor mensal</th><th class="px-5 py-3">Limite</th><th class="px-5 py-3">Status</th></tr></thead>
+        <thead class="bg-slate-50 text-xs uppercase text-slate-500"><tr><th class="px-5 py-3">Plano</th><th class="px-5 py-3">Código</th><th class="px-5 py-3">Valor mensal</th><th class="px-5 py-3">Limite</th><th class="px-5 py-3">Disponibilidade</th></tr></thead>
         <tbody class="divide-y">
         <?php foreach ($planos as $plano): ?>
-          <tr><td class="px-5 py-3"><strong><?= h($plano['nome']) ?></strong><span class="block text-xs text-gray-500"><?= h($plano['descricao']) ?></span></td><td class="px-5 py-3 font-mono"><?= h($plano['codigo']) ?></td><td class="px-5 py-3">R$ <?= number_format((float) $plano['valor_mensal'], 2, ',', '.') ?></td><td class="px-5 py-3"><?= $plano['limite_profissionais'] ? (int) $plano['limite_profissionais'] : 'Sem limite' ?></td><td class="px-5 py-3"><form method="post"><input type="hidden" name="csrf_token" value="<?= h(tokenCsrf()) ?>"><input type="hidden" name="acao" value="status_plano"><input type="hidden" name="plano_id" value="<?= (int) $plano['id'] ?>"><input type="hidden" name="ativo" value="<?= $plano['ativo'] ? 0 : 1 ?>"><button class="rounded-full px-3 py-1 text-xs <?= $plano['ativo'] ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600' ?>"><?= $plano['ativo'] ? 'Ativo · desativar' : 'Inativo · ativar' ?></button></form></td></tr>
+          <tr><td class="px-5 py-3"><strong><?= h($plano['nome']) ?></strong><span class="block text-xs text-gray-500"><?= h($plano['descricao']) ?></span></td><td class="px-5 py-3 font-mono"><?= h($plano['codigo']) ?></td><td class="px-5 py-3">R$ <?= number_format((float) $plano['valor_mensal'], 2, ',', '.') ?></td><td class="px-5 py-3"><?= $plano['limite_profissionais'] ? (int) $plano['limite_profissionais'] : 'Sem limite' ?></td><td class="px-5 py-3"><span class="rounded-full px-3 py-1 text-xs <?= $plano['ativo'] ? 'bg-green-50 text-green-700' : 'bg-gray-100 text-gray-600' ?>"><?= $plano['ativo'] ? 'Ativo' : 'Inativo' ?></span></td></tr>
         <?php endforeach; ?>
         <?php if (!$planos): ?><tr><td colspan="5" class="px-5 py-8 text-center text-gray-500">Cadastre ao menos um plano para associá-lo a uma empresa.</td></tr><?php endif; ?>
         </tbody>
