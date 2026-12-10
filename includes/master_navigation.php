@@ -22,6 +22,8 @@ $masterMenuGroups = [
         'label' => 'Comercial',
         'items' => [
             ['assinaturas', 'Planos e assinaturas', '/master/assinaturas.php'],
+            ['financeiro', 'Financeiro', '/master/financeiro.php'],
+            ['pagamentos', 'Configuração de pagamento', '/master/pagamentos.php'],
         ],
     ],
 ];
@@ -30,6 +32,8 @@ $masterIcons = [
     'empresas' => '<path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M9 7h1m4 0h1m-6 4h1m4 0h1m-6 4h1m4 0h1M10 21v-3h4v3"/>',
     'assinaturas' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
     'servicos' => '<path d="M14.5 6.5a4 4 0 0 0-5.3 5.3L3 18l3 3 6.2-6.2a4 4 0 0 0 5.3-5.3L15 12l-3-3 2.5-2.5Z"/>',
+    'financeiro' => '<path d="M12 2v20M17 6H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H7"/>',
+    'pagamentos' => '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/>',
 ];
 ?>
 <header class="app-shell-header app-master-shell-header">

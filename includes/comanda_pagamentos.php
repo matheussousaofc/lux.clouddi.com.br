@@ -121,7 +121,9 @@ function registrarPagamentoEFinalizarComanda(
     string $formaPagamento,
     int $usuarioId,
     bool $exigirPagamento = false,
-    bool $exigirCaixaAberto = false
+    bool $exigirCaixaAberto = false,
+    ?float $valorRecebimento = null,
+    bool $finalizarComanda = true
 ): array {
     if (!$pdo->inTransaction()) {
         throw new LogicException('O recebimento da comanda exige uma transação ativa.');
@@ -180,6 +182,7 @@ function registrarPagamentoEFinalizarComanda(
     if ($saldo < 0) {
         throw new RuntimeException('O valor recebido excede o total da comanda; confira os pagamentos.');
     }
+    $valorRecebido = 0.0;
     if ($comanda['status'] === 'finalizada') {
         if ($saldo !== 0.0 || ($exigirPagamento && ($quantidadePagamentos < 1 || $valorPago <= 0))) {
             throw new RuntimeException('A comanda finalizada não está quitada; confira os pagamentos antes de concluir.');
@@ -195,6 +198,15 @@ function registrarPagamentoEFinalizarComanda(
         $formasValidas = ['dinheiro', 'cartao_debito', 'cartao_credito', 'pix', 'outro'];
         if (!in_array($formaPagamento, $formasValidas, true)) {
             throw new RuntimeException('Selecione uma forma de pagamento válida.');
+        }
+        $valorRecebido = $valorRecebimento === null
+            ? $saldo
+            : round($valorRecebimento, 2);
+        if ($valorRecebido <= 0) {
+            throw new RuntimeException('Informe um valor recebido maior que zero.');
+        }
+        if ($valorRecebido > $saldo) {
+            throw new RuntimeException('O valor recebido não pode exceder o saldo da comanda.');
         }
 
         if ($caixaId < 1) {
@@ -219,7 +231,7 @@ function registrarPagamentoEFinalizarComanda(
         $stmt->execute([
             proximoCodigoCadastro($pdo, 'cash_transactions'),
             $caixaId,
-            number_format($saldo, 2, '.', ''),
+            number_format($valorRecebido, 2, '.', ''),
             'Recebimento da comanda ' . $comanda['codigo'],
             $usuarioId,
         ]);
@@ -234,28 +246,30 @@ function registrarPagamentoEFinalizarComanda(
             proximoCodigoCadastro($pdo, 'comanda_pagamentos'),
             $comandaId,
             $formaPagamento,
-            number_format($saldo, 2, '.', ''),
+            number_format($valorRecebido, 2, '.', ''),
             $usuarioId,
             $cashTransactionId,
         ]);
-        $valorPago += $saldo;
+        $valorPago += $valorRecebido;
     } elseif ($exigirPagamento && ($quantidadePagamentos < 1 || $valorPago <= 0)) {
         throw new RuntimeException('O atendimento não tem um valor pago. Confira o preço antes de concluir.');
     }
 
-    $stmt = $pdo->prepare('
-        UPDATE comandas
-        SET status = "finalizada", finalizada_em = NOW()
-        WHERE id = ? AND company_id = ? AND status = "aberta"
-    ');
-    $stmt->execute([$comandaId, $companyId]);
-    if ($stmt->rowCount() !== 1) {
-        throw new RuntimeException('A comanda mudou de estado; atualize a página e tente novamente.');
+    if ($finalizarComanda) {
+        $stmt = $pdo->prepare('
+            UPDATE comandas
+            SET status = "finalizada", finalizada_em = NOW()
+            WHERE id = ? AND company_id = ? AND status = "aberta"
+        ');
+        $stmt->execute([$comandaId, $companyId]);
+        if ($stmt->rowCount() !== 1) {
+            throw new RuntimeException('A comanda mudou de estado; atualize a página e tente novamente.');
+        }
     }
 
     return [
         'valor_pago' => $valorPago,
-        'valor_recebido' => $saldo,
+        'valor_recebido' => $valorRecebido ?? 0.0,
         'pagamentos_existentes' => $quantidadePagamentos,
     ];
 }

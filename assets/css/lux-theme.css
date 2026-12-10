@@ -1905,6 +1905,330 @@ body.app-theme.app-master > .flex-1 > header {
 .agenda-client-search-results button span { max-width: 100%; overflow-wrap: anywhere; }
 .agenda-client-search-results button span:last-child { color: var(--lux-muted); font-size: 0.72rem; }
 
+.agenda-create-modal {
+  width: min(440px, calc(100vw - 1.2rem));
+  max-height: calc(100dvh - 1.2rem);
+  overflow-y: auto;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  color: #334155;
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.24);
+}
+
+.agenda-create-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  min-height: 3.5rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.85rem 0 0.95rem;
+  border-bottom: 1px solid #dbe3ec;
+  background: #ffffff;
+}
+
+.agenda-create-header h2 {
+  margin: 0;
+  color: #334155;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.agenda-create-close {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 1.35rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.agenda-create-body {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem 0.85rem 0.55rem;
+}
+
+.agenda-field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.agenda-field label,
+.agenda-field > label {
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.agenda-field input,
+.agenda-field select,
+.agenda-field textarea,
+.agenda-recurrence-grid select,
+.agenda-recurrence-grid input {
+  width: 100%;
+  min-height: 2.35rem;
+  border: 1px solid #aebdcb;
+  border-radius: 0.35rem;
+  background: #ffffff;
+  padding: 0.45rem 0.55rem;
+  color: #334155;
+  font-size: 0.78rem;
+  outline: none;
+}
+
+.agenda-field textarea { resize: vertical; }
+.agenda-field input:focus,
+.agenda-field select:focus,
+.agenda-field textarea:focus,
+.agenda-recurrence-grid select:focus,
+.agenda-recurrence-grid input:focus {
+  border-color: #4c83d7;
+  box-shadow: 0 0 0 2px rgba(76, 131, 215, 0.12);
+}
+
+.agenda-field input[readonly] { background: #f8fafc; }
+.agenda-field small {
+  color: #94a3b8;
+  font-size: 0.58rem;
+  line-height: 1.35;
+}
+
+.agenda-service-list {
+  max-height: 6.5rem;
+  overflow-y: auto;
+  border: 1px solid #aebdcb;
+  border-radius: 0.35rem;
+  background: #ffffff;
+}
+
+.agenda-service-list label {
+  border-radius: 0;
+}
+
+.agenda-time-grid,
+.agenda-recurrence-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.65rem;
+}
+
+.agenda-time-grid {
+  align-items: start;
+  column-gap: 0.85rem;
+}
+
+.agenda-time-grid .agenda-field {
+  align-self: start;
+}
+
+.agenda-time-grid input[type="time"] {
+  width: 100%;
+  min-width: 0;
+  height: 2.35rem;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  direction: ltr;
+  padding-inline: 0.45rem;
+}
+
+.agenda-dashed-button {
+  display: flex;
+  width: 100%;
+  min-height: 2.25rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border: 1px dashed #91b8f1;
+  border-radius: 0.35rem;
+  background: #f8fbff;
+  color: #3976c6;
+  font-size: 0.72rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.agenda-dashed-button:hover,
+.agenda-dashed-button:focus-visible {
+  border-color: #5b91d8;
+  background: #eef5ff;
+}
+
+.agenda-slot-panel {
+  border: 1px solid #dbe6f3;
+  border-radius: 0.45rem;
+  background: #fbfdff;
+  padding: 0.55rem;
+}
+
+.agenda-slot-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.35rem;
+  max-height: 11rem;
+  overflow-y: auto;
+}
+
+.agenda-slot-list button {
+  min-height: 2.15rem;
+  border: 1px solid #b9cdef;
+  border-radius: 0.35rem;
+  background: #ffffff;
+  color: #326cae;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.agenda-slot-list button:hover,
+.agenda-slot-list button:focus-visible {
+  border-color: #4a82cb;
+  background: #edf5ff;
+}
+
+.agenda-slot-loading,
+.agenda-slot-empty,
+.agenda-slot-error {
+  margin: 0;
+  color: #64748b;
+  font-size: 0.72rem;
+  line-height: 1.45;
+  text-align: center;
+}
+
+.agenda-slot-error { color: #b42318; }
+
+.agenda-recurrence-field { gap: 0.35rem; }
+.agenda-recurrence-grid {
+  padding: 0.25rem 0;
+  font-size: 0.72rem;
+}
+
+.agenda-fit-check {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #64748b;
+  font-size: 0.68rem;
+}
+
+.agenda-client-section,
+.agenda-payment-section {
+  display: grid;
+  gap: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid #eef2f7;
+}
+
+.agenda-client-section h3,
+.agenda-payment-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.agenda-client-section h3 span,
+.agenda-payment-section h3 span {
+  color: #73a5df;
+  font-size: 1rem;
+}
+
+.agenda-search-label::before {
+  content: "⌕ ";
+  color: #5b91d8;
+}
+
+.agenda-payment-fields { display: grid; gap: 0.55rem; }
+
+.agenda-edit-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  padding-top: 0.15rem;
+}
+
+.agenda-edit-actions > button {
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+
+.agenda-delete-button,
+.agenda-cancel-button,
+.agenda-absent-button {
+  min-height: 2.25rem;
+  border: 1px solid #fecaca;
+  border-radius: 0.35rem;
+  background: #fff;
+  padding: 0.45rem 0.65rem;
+  color: #b91c1c;
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+
+.agenda-conclude-button {
+  min-height: 2.35rem;
+  width: 100%;
+  border: 1px solid #059669;
+  border-radius: 0.35rem;
+  background: #059669;
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agenda-conclude-button:hover { background: #047857; }
+
+.agenda-modal-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.55rem;
+  padding: 0.65rem 0.85rem 0.75rem;
+  border-top: 1px solid #eef2f7;
+  background: #ffffff;
+}
+
+.agenda-save-button,
+.agenda-close-button {
+  min-height: 2.35rem;
+  border-radius: 0.35rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.agenda-save-button {
+  border: 1px solid #4a82cb;
+  background: #4a82cb;
+  color: #ffffff;
+}
+
+.agenda-save-button:hover { background: #3974c1; }
+
+.agenda-close-button {
+  border: 1px solid #50657d;
+  background: #50657d;
+  color: #ffffff;
+}
+
+.agenda-close-button:hover { background: #40546d; }
+
 .app-agenda-grid {
   min-width: 0;
   border-top: 1px solid var(--lux-line);
@@ -2307,8 +2631,22 @@ body.app-theme.app-master > .flex-1 > header {
   .agenda-settings-modal { max-height: calc(100dvh - 1.3rem); overflow-y: auto; padding: 1rem; }
   #modalAgendamento,
   #modalBloqueio { padding: max(0.65rem, env(safe-area-inset-top)) 0.65rem max(0.65rem, env(safe-area-inset-bottom)); }
-  #modalAgendamento > div,
   #modalBloqueio > form { max-height: calc(100dvh - 1.3rem); overflow-y: auto; padding: 1rem; }
+  .agenda-create-modal {
+    width: 100%;
+    max-height: calc(100dvh - 1.3rem);
+    border-radius: 0.55rem;
+  }
+  .agenda-create-header { min-height: 3.25rem; }
+  .agenda-create-body { max-height: none; padding: 0.65rem 0.75rem 0.5rem; }
+  .agenda-modal-footer { padding-right: 0.75rem; padding-left: 0.75rem; }
+  .agenda-time-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 0.55rem; }
+  .agenda-slot-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 350px) {
+  .agenda-time-grid { grid-template-columns: 1fr; row-gap: 0.55rem; }
+  .agenda-time-grid input[type="time"] { text-align: left; }
 }
 
 @media (prefers-reduced-motion: reduce) {

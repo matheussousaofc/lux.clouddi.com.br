@@ -9,6 +9,7 @@ require_once __DIR__ . '/../includes/theme.php';
 require_once __DIR__ . '/../includes/comanda_pagamentos.php';
 
 iniciarSessao();
+date_default_timezone_set('America/Sao_Paulo');
 $tipoUsuario = $_SESSION['tipo'] ?? '';
 if ($tipoUsuario !== 'owner' && $tipoUsuario !== 'profissional') {
     header('Location: /owner/login.php');
@@ -129,7 +130,8 @@ function gravarServicosAgendamento(
     int $agendamentoId,
     int $profissionalId,
     DateTimeImmutable $inicio,
-    array $servicos
+    array $servicos,
+    ?DateTimeImmutable $fimAgendamento = null
 ): void {
     $stmt = $pdo->prepare('
         INSERT INTO agendamento_servicos
@@ -137,9 +139,20 @@ function gravarServicosAgendamento(
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ');
     $minutosPassados = 0;
+    $duracaoOriginal = array_sum(array_map(static fn (array $servico): int => (int) $servico['duracao_min'], $servicos));
+    $duracaoManual = $fimAgendamento !== null
+        ? (int) (($fimAgendamento->getTimestamp() - $inicio->getTimestamp()) / 60)
+        : $duracaoOriginal;
     foreach ($servicos as $indice => $servico) {
         $inicioServico = $inicio->modify('+' . $minutosPassados . ' minutes');
-        $duracao = (int) $servico['duracao_min'];
+        $duracaoOriginalServico = (int) $servico['duracao_min'];
+        if ($duracaoOriginal > 0 && $indice < count($servicos) - 1) {
+            $duracao = (int) round(($duracaoOriginalServico / $duracaoOriginal) * $duracaoManual);
+        } elseif ($indice === count($servicos) - 1) {
+            $duracao = max(1, $duracaoManual - $minutosPassados);
+        } else {
+            $duracao = $duracaoOriginalServico;
+        }
         $fimServico = $inicioServico->modify('+' . $duracao . ' minutes');
         $stmt->execute([
             proximoCodigoCadastro($pdo, 'agendamento_servicos'),
@@ -358,6 +371,114 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'horarios') {
     responderJson(['ok' => true, 'horarios' => $horarios]);
 }
 
+if (isset($_GET['acao']) && $_GET['acao'] === 'horarios_disponiveis') {
+    $data = trim((string) ($_GET['data'] ?? ''));
+    $profissionalId = (int) ($_GET['profissional_id'] ?? 0);
+    $duracao = (int) ($_GET['duracao'] ?? 0);
+    $ignorarId = (int) ($_GET['ignorar_id'] ?? 0);
+
+    if (!dataIsoValida($data) || $profissionalId < 1 || $duracao < 1) {
+        responderJson(['ok' => false, 'erro' => 'Informe uma data, profissional e duração válidos.'], 400);
+    }
+
+    $stmtProfissional = $pdo->prepare('
+        SELECT id, intervalo_agendamento_min
+        FROM profissionais
+        WHERE id = ? AND company_id = ? AND status = "ativo"
+    ');
+    $stmtProfissional->execute([$profissionalId, $companyId]);
+    $profissional = $stmtProfissional->fetch();
+    if (!$profissional) {
+        responderJson(['ok' => false, 'erro' => 'Profissional inválido ou inativo.'], 404);
+    }
+
+    $intervalo = max(5, (int) ($profissional['intervalo_agendamento_min'] ?: 30));
+    $config = $pdo->prepare('SELECT intervalo_agendamento_min FROM company_settings WHERE company_id = ?');
+    $config->execute([$companyId]);
+    $intervaloEmpresa = (int) ($config->fetchColumn() ?: 30);
+    if ($intervaloEmpresa > 0) {
+        $intervalo = (int) $profissional['intervalo_agendamento_min'] > 0
+            ? $intervalo
+            : max(5, $intervaloEmpresa);
+    }
+    if (!in_array($intervalo, [5, 10, 15, 20, 30, 60], true)) {
+        $intervalo = max(5, $intervalo);
+    }
+
+    $diaSemana = (int) (new DateTimeImmutable($data))->format('w') + 1;
+    $stmtHoras = $pdo->prepare('
+        SELECT hora_inicio, hora_fim, professional_id
+        FROM business_hours
+        WHERE company_id = ?
+          AND (dia_semana = 0 OR dia_semana = ?)
+          AND (professional_id IS NULL OR professional_id = ?)
+        ORDER BY professional_id IS NULL, id
+    ');
+    $stmtHoras->execute([$companyId, $diaSemana, $profissionalId]);
+    $periodos = $stmtHoras->fetchAll();
+
+    if (!$periodos) {
+        responderJson(['ok' => true, 'horarios' => [], 'intervalo' => $intervalo]);
+    }
+
+    $especificos = array_values(array_filter($periodos, static fn (array $periodo): bool => $periodo['professional_id'] !== null));
+    $periodos = $especificos ?: array_values(array_filter($periodos, static fn (array $periodo): bool => $periodo['professional_id'] === null));
+
+    $inicioDia = $data . ' 00:00:00';
+    $fimDia = (new DateTimeImmutable($data))->modify('+1 day')->format('Y-m-d 00:00:00');
+    $stmtOcupados = $pdo->prepare('
+        SELECT data_hora_inicio, data_hora_fim
+        FROM agendamentos
+        WHERE company_id = ? AND profissional_id = ? AND status <> "cancelado"
+          AND id <> ? AND data_hora_inicio < ? AND data_hora_fim > ?
+    ');
+    $stmtOcupados->execute([$companyId, $profissionalId, $ignorarId, $fimDia, $inicioDia]);
+    $ocupados = $stmtOcupados->fetchAll();
+
+    $stmtBloqueios = $pdo->prepare('
+        SELECT data_hora_inicio, data_hora_fim
+        FROM agenda_bloqueios
+        WHERE company_id = ? AND (profissional_id IS NULL OR profissional_id = ?)
+          AND data_hora_inicio < ? AND data_hora_fim > ?
+    ');
+    $stmtBloqueios->execute([$companyId, $profissionalId, $fimDia, $inicioDia]);
+    $bloqueios = $stmtBloqueios->fetchAll();
+
+    $indisponiveis = array_merge($ocupados, $bloqueios);
+    $agora = new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo'));
+    $livres = [];
+
+    foreach ($periodos as $periodo) {
+        $inicio = new DateTimeImmutable($data . ' ' . substr((string) $periodo['hora_inicio'], 0, 5));
+        $fim = new DateTimeImmutable($data . ' ' . substr((string) $periodo['hora_fim'], 0, 5));
+        for ($slotInicio = $inicio; $slotInicio < $fim; $slotInicio = $slotInicio->modify('+'.$intervalo.' minutes')) {
+            $slotFim = $slotInicio->modify('+'.$duracao.' minutes');
+            if ($slotFim > $fim) break;
+            if ($slotInicio <= $agora) continue;
+
+            $inicioBanco = $slotInicio->format('Y-m-d H:i:s');
+            $fimBanco = $slotFim->format('Y-m-d H:i:s');
+            $sobrepoe = false;
+            foreach ($indisponiveis as $indisponivel) {
+                if ($inicioBanco < (string) $indisponivel['data_hora_fim']
+                    && $fimBanco > (string) $indisponivel['data_hora_inicio']) {
+                    $sobrepoe = true;
+                    break;
+                }
+            }
+            if (!$sobrepoe) {
+                $livres[$slotInicio->format('H:i')] = $slotInicio->format('H:i');
+            }
+        }
+    }
+
+    responderJson([
+        'ok' => true,
+        'horarios' => array_values($livres),
+        'intervalo' => $intervalo,
+    ]);
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'bloquear') {
     header('Content-Type: application/json; charset=utf-8');
     if (!validarTokenCsrf()) {
@@ -484,9 +605,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'conclui
     $idPostado = $_POST['id'] ?? null;
     $id = is_scalar($idPostado) ? filter_var((string) $idPostado, FILTER_VALIDATE_INT) : false;
     $formaPagamento = $_POST['forma_pagamento'] ?? null;
-    $formasValidas = ['dinheiro', 'cartao_debito', 'cartao_credito', 'pix', 'outro'];
-    if ($id === false || $id < 1 || !is_string($formaPagamento) || !in_array($formaPagamento, $formasValidas, true)) {
-        responderJson(['ok' => false, 'erro' => 'Selecione uma forma de pagamento válida para o agendamento.'], 400);
+    $valorPostado = $_POST['valor_recebido'] ?? null;
+    if ($id === false || $id < 1) {
+        responderJson(['ok' => false, 'erro' => 'Informe um agendamento válido.'], 400);
     }
 
     try {
@@ -509,30 +630,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'conclui
         }
 
         $stmt = $pdo->prepare('
-            SELECT c.id
-            FROM comandas c
-            JOIN comanda_itens ci ON ci.comanda_id = c.id
-            WHERE c.company_id = ? AND ci.agendamento_id = ? AND c.status <> "cancelada"
-            ORDER BY c.id DESC
-            LIMIT 1
-            FOR UPDATE
+            SELECT COUNT(cp.id), COALESCE(SUM(cp.valor), 0)
+            FROM comanda_pagamentos cp
+            JOIN comandas c ON c.id = cp.comanda_id
+            WHERE c.company_id = ? AND c.status <> "cancelada"
+              AND EXISTS (
+                  SELECT 1 FROM comanda_itens ci
+                  WHERE ci.comanda_id = c.id AND ci.agendamento_id = ?
+              )
         ');
         $stmt->execute([$companyId, $id]);
-        $comandaId = (int) $stmt->fetchColumn();
-        if ($comandaId < 1) {
-            $comanda = abrirComandaParaAgendamento($pdo, $companyId, (int) $id, $usuarioId, $usuarioNome);
-            $comandaId = (int) $comanda['id'];
+        [$quantidadePagamentos, $valorPago] = $stmt->fetch(PDO::FETCH_NUM);
+        if ((int) $quantidadePagamentos < 1 || (float) $valorPago <= 0) {
+            $formasValidas = ['dinheiro', 'cartao_debito', 'cartao_credito', 'pix', 'outro'];
+            $valorRecebimento = is_scalar($valorPostado)
+                ? filter_var((string) $valorPostado, FILTER_VALIDATE_FLOAT)
+                : false;
+            if (!is_string($formaPagamento)
+                || !in_array($formaPagamento, $formasValidas, true)
+                || $valorRecebimento === false
+                || (float) $valorRecebimento <= 0) {
+                throw new RuntimeException('Informe o pagamento antes de concluir o atendimento.');
+            }
+
+            $stmt = $pdo->prepare('
+                SELECT c.id
+                FROM comandas c
+                JOIN comanda_itens ci ON ci.comanda_id = c.id
+                WHERE c.company_id = ? AND ci.agendamento_id = ? AND c.status <> "cancelada"
+                ORDER BY c.id DESC
+                LIMIT 1
+                FOR UPDATE
+            ');
+            $stmt->execute([$companyId, $id]);
+            $comandaId = (int) $stmt->fetchColumn();
+            if ($comandaId < 1) {
+                $comanda = abrirComandaParaAgendamento($pdo, $companyId, (int) $id, $usuarioId, $usuarioNome);
+                $comandaId = (int) $comanda['id'];
+            }
+            registrarPagamentoEFinalizarComanda(
+                $pdo,
+                $companyId,
+                $comandaId,
+                $formaPagamento,
+                $usuarioId,
+                true,
+                true,
+                (float) $valorRecebimento,
+                true
+            );
         }
 
-        $resultadoPagamento = registrarPagamentoEFinalizarComanda(
-            $pdo,
-            $companyId,
-            $comandaId,
-            $formaPagamento,
-            $usuarioId,
-            true,
-            true
-        );
 
         $stmt = $pdo->prepare('
             UPDATE agendamento_servicos ags
@@ -598,9 +746,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'conclui
         $pdo->commit();
         responderJson([
             'ok' => true,
-            'mensagem' => 'Atendimento concluído e pagamento conferido.',
-            'valor_pago' => $resultadoPagamento['valor_pago'],
-            'valor_recebido' => $resultadoPagamento['valor_recebido'],
+            'mensagem' => 'Atendimento concluído.',
         ]);
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
@@ -782,9 +928,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
         : ($clienteIdPostado === '' ? 0 : filter_var($clienteIdPostado, FILTER_VALIDATE_INT));
     $data = trim((string) ($_POST['data_atendimento'] ?? ''));
     $horaInicio = trim((string) ($_POST['hora_inicio'] ?? ''));
+    $horaFimInformada = trim((string) ($_POST['hora_fim'] ?? ''));
     $nomeCliente = trim((string) ($_POST['cliente_nome'] ?? ''));
     $whatsapp = trim((string) ($_POST['cliente_whatsapp'] ?? ''));
     $nascimento = trim((string) ($_POST['cliente_nascimento'] ?? ''));
+    $observacoes = trim((string) ($_POST['observacoes'] ?? ''));
     $frequencia = (string) ($_POST['recorrencia'] ?? 'nenhuma');
     $repetirAte = trim((string) ($_POST['repetir_ate'] ?? ''));
     $encaixeForcado = isset($_POST['encaixe_forcado']) && $_POST['encaixe_forcado'] === '1';
@@ -804,9 +952,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
         || $clienteIdSelecionado === false || $clienteIdSelecionado < 0
         || !dataIsoValida($data)
         || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaInicio)
+        || ($horaFimInformada !== '' && !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaFimInformada))
         || $nomeCliente === '' || strlen($nomeCliente) > 150
         || strlen($whatsapp) < 8 || strlen($whatsapp) > 20
         || !$nascimentoValido
+        || strlen($observacoes) > 1000
     ) {
         responderJson(['ok' => false, 'erro' => 'Revise os dados do agendamento e do cliente.'], 400);
     }
@@ -897,12 +1047,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
     }
 
     $inicio = new DateTimeImmutable($data . ' ' . $horaInicio);
-    $fim = $inicio->modify('+' . $duracao . ' minutes');
+    if ($horaFimInformada !== '') {
+        $fim = new DateTimeImmutable($data . ' ' . $horaFimInformada);
+        if ($fim <= $inicio) {
+            responderJson(['ok' => false, 'erro' => 'O horário de término deve ser posterior ao horário de início.'], 400);
+        }
+    } else {
+        $fim = $inicio->modify('+' . $duracao . ' minutes');
+    }
     if ($fim->format('Y-m-d') !== $data) {
-        responderJson(['ok' => false, 'erro' => 'O horário do serviço ultrapassa o fim do dia.'], 400);
+        responderJson(['ok' => false, 'erro' => 'O horário de término deve ser no mesmo dia do agendamento.'], 400);
     }
     $inicioBanco = $inicio->format('Y-m-d H:i:s');
     $fimBanco = $fim->format('Y-m-d H:i:s');
+    $duracaoAgendamento = (int) (($fim->getTimestamp() - $inicio->getTimestamp()) / 60);
 
     try {
         $pdo->beginTransaction();
@@ -950,27 +1108,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
         }
 
         if ($id > 0) {
-            if (!dentroHorarioEmpresa($pdo, $companyId, $inicio, $fim)
-                || (!$encaixeForcado && existeConflito($pdo, $companyId, $profissionalId, $inicioBanco, $fimBanco, $id))
-                || existeBloqueio($pdo, $companyId, $profissionalId, $inicioBanco, $fimBanco)) {
+            if (!dentroHorarioEmpresa($pdo, $companyId, $inicio, $fim)) {
                 $pdo->rollBack();
-                responderJson(['ok' => false, 'erro' => 'O horário está fora do expediente, ocupado ou bloqueado.'], 409);
+                responderJson(['ok' => false, 'erro' => 'O horário informado está fora do horário de funcionamento da empresa.'], 409);
+            }
+            if (!$encaixeForcado && existeConflito($pdo, $companyId, $profissionalId, $inicioBanco, $fimBanco, $id)) {
+                $pdo->rollBack();
+                responderJson(['ok' => false, 'erro' => 'Conflito de horário: já existe um agendamento que se sobrepõe a este período para o profissional selecionado.'], 409);
+            }
+            if (existeBloqueio($pdo, $companyId, $profissionalId, $inicioBanco, $fimBanco)) {
+                $pdo->rollBack();
+                responderJson(['ok' => false, 'erro' => 'O período informado está bloqueado na agenda.'], 409);
             }
             $stmt = $pdo->prepare('
                 UPDATE agendamentos SET
                     servico_id = ?, profissional_id = ?, cliente_id = ?,
                     data_hora_inicio = ?, data_hora_fim = ?,
+                    observacoes = ?,
                     encaixe_forcado = ?,
                     atualizado_por_tipo = ?, atualizado_por_id = ?, atualizado_por_nome = ?, atualizado_em = NOW()
                 WHERE id = ? AND company_id = ?
             ');
             $stmt->execute([
-                $servicoId, $profissionalId, $clienteId, $inicioBanco, $fimBanco, (int) $encaixeForcado,
+                $servicoId, $profissionalId, $clienteId, $inicioBanco, $fimBanco, $observacoes !== '' ? $observacoes : null, (int) $encaixeForcado,
                 $tipoUsuario, $usuarioId, $usuarioNome, $id, $companyId,
             ]);
             $stmt = $pdo->prepare('DELETE FROM agendamento_servicos WHERE agendamento_id = ?');
             $stmt->execute([$id]);
-            gravarServicosAgendamento($pdo, $id, $profissionalId, $inicio, $servicosSelecionados);
+            gravarServicosAgendamento($pdo, $id, $profissionalId, $inicio, $servicosSelecionados, $fim);
             $mensagem = 'Agendamento atualizado com sucesso.';
         } else {
             $recurrenceId = null;
@@ -995,35 +1160,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
             $stmt = $pdo->prepare('
                 INSERT INTO agendamentos
                     (codigo, company_id, profissional_id, servico_id, cliente_id, data_hora_inicio, data_hora_fim,
-                     status, criado_por_tipo, criado_por_id, criado_por_nome, recurrence_id, encaixe_forcado)
-                VALUES (?, ?, ?, ?, ?, ?, ?, "agendado", ?, ?, ?, ?, ?)
+                     observacoes, status, criado_por_tipo, criado_por_id, criado_por_nome, recurrence_id, encaixe_forcado)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, "agendado", ?, ?, ?, ?, ?)
             ');
             $criados = 0;
             $codigosAgendamento = [];
             foreach ($datasAgendamento as $dataItem) {
                 $inicioItem = new DateTimeImmutable($dataItem . ' ' . $horaInicio);
-                $fimItem = $inicioItem->modify('+' . $duracao . ' minutes');
+                $fimItem = $inicioItem->modify('+' . $duracaoAgendamento . ' minutes');
                 $inicioItemBanco = $inicioItem->format('Y-m-d H:i:s');
                 $fimItemBanco = $fimItem->format('Y-m-d H:i:s');
-                if ($fimItem->format('Y-m-d') !== $dataItem
-                    || !dentroHorarioEmpresa($pdo, $companyId, $inicioItem, $fimItem)
-                    || (!$encaixeForcado && existeConflito($pdo, $companyId, $profissionalId, $inicioItemBanco, $fimItemBanco))
-                    || existeBloqueio($pdo, $companyId, $profissionalId, $inicioItemBanco, $fimItemBanco)) {
+                if ($fimItem->format('Y-m-d') !== $dataItem) {
                     $pdo->rollBack();
-                    responderJson([
-                        'ok' => false,
-                        'erro' => 'Um dos horários está ocupado, bloqueado ou ultrapassa o fim do dia. Nenhum agendamento foi criado.',
-                    ], 409);
+                    responderJson(['ok' => false, 'erro' => 'O horário de término deve permanecer no mesmo dia. Nenhum agendamento foi criado.'], 409);
+                }
+                if (!dentroHorarioEmpresa($pdo, $companyId, $inicioItem, $fimItem)) {
+                    $pdo->rollBack();
+                    responderJson(['ok' => false, 'erro' => 'Um dos horários está fora do horário de funcionamento da empresa. Nenhum agendamento foi criado.'], 409);
+                }
+                if (!$encaixeForcado && existeConflito($pdo, $companyId, $profissionalId, $inicioItemBanco, $fimItemBanco)) {
+                    $pdo->rollBack();
+                    responderJson(['ok' => false, 'erro' => 'Conflito de horário: já existe um agendamento que se sobrepõe ao período informado. Nenhum agendamento foi criado.'], 409);
+                }
+                if (existeBloqueio($pdo, $companyId, $profissionalId, $inicioItemBanco, $fimItemBanco)) {
+                    $pdo->rollBack();
+                    responderJson(['ok' => false, 'erro' => 'Um dos horários está bloqueado na agenda. Nenhum agendamento foi criado.'], 409);
                 }
                 $codigoAgendamento = proximoCodigoCadastro($pdo, 'agendamentos');
                 $stmt->execute([
                     $codigoAgendamento,
                     $companyId, $profissionalId, $servicoId, $clienteId,
-                    $inicioItemBanco, $fimItemBanco, $tipoUsuario, $usuarioId,
+                    $inicioItemBanco, $fimItemBanco, $observacoes !== '' ? $observacoes : null, $tipoUsuario, $usuarioId,
                     $usuarioNome, $recurrenceId, (int) $encaixeForcado,
                 ]);
                 $codigosAgendamento[] = $codigoAgendamento;
-                gravarServicosAgendamento($pdo, (int) $pdo->lastInsertId(), $profissionalId, $inicioItem, $servicosSelecionados);
+                gravarServicosAgendamento($pdo, (int) $pdo->lastInsertId(), $profissionalId, $inicioItem, $servicosSelecionados, $fimItem);
                 $criados++;
             }
             $mensagem = $criados > 1
@@ -1063,7 +1234,29 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'detalhe') {
                DATE_FORMAT(a.data_hora_inicio, "%H:%i") AS hora_inicio,
                DATE_FORMAT(a.data_hora_fim, "%H:%i") AS hora_fim,
                c.nome_completo AS cliente_nome, c.whatsapp AS cliente_whatsapp, c.codigo AS cliente_codigo,
-               c.data_nascimento AS cliente_nascimento
+               c.data_nascimento AS cliente_nascimento,
+               COALESCE((
+                   SELECT COUNT(DISTINCT cp.id)
+                   FROM comanda_pagamentos cp
+                   JOIN comandas cmd ON cmd.id = cp.comanda_id
+                   WHERE cmd.company_id = a.company_id
+                     AND cmd.status <> "cancelada"
+                     AND EXISTS (
+                         SELECT 1 FROM comanda_itens ci
+                         WHERE ci.comanda_id = cmd.id AND ci.agendamento_id = a.id
+                     )
+               ), 0) AS pagamentos_quantidade,
+               COALESCE((
+                   SELECT SUM(cp.valor)
+                   FROM comanda_pagamentos cp
+                   JOIN comandas cmd ON cmd.id = cp.comanda_id
+                   WHERE cmd.company_id = a.company_id
+                     AND cmd.status <> "cancelada"
+                     AND EXISTS (
+                         SELECT 1 FROM comanda_itens ci
+                         WHERE ci.comanda_id = cmd.id AND ci.agendamento_id = a.id
+                     )
+               ), 0) AS pagamentos_valor
         FROM agendamentos a
         JOIN servicos s ON s.id = a.servico_id AND s.company_id = a.company_id
         JOIN clientes c ON c.id = a.cliente_id AND c.company_id = a.company_id
@@ -1266,113 +1459,146 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
 
 <!-- Modal de criação/edição -->
 <div id="modalAgendamento" class="fixed inset-0 bg-black/50 hidden items-center justify-center z-50">
-  <div class="bg-white rounded-xl shadow-lg w-full max-w-md p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-    <h2 id="modalTitulo" class="text-base font-bold text-gray-800">Novo agendamento</h2>
+  <div class="agenda-create-modal">
+    <div class="agenda-create-header">
+      <h2 id="modalTitulo">Criar Agendamento</h2>
+      <button type="button" onclick="fecharModal()" class="agenda-create-close" aria-label="Fechar">×</button>
+    </div>
 
-    <div id="modalEtapaForm" class="space-y-3">
-      <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1">Serviços * <span class="font-normal text-gray-400">(selecione um ou mais)</span></label>
-        <div id="listaServicos" class="max-h-36 space-y-1 overflow-y-auto rounded border p-2"></div>
+    <div id="modalEtapaForm" class="agenda-create-body">
+      <div class="agenda-field">
+        <label for="campoTipoAgendamento">Tipo de Agendamento: *</label>
+        <select id="campoTipoAgendamento">
+          <option value="agendamento">Agendamento</option>
+        </select>
       </div>
-      <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1">Profissional responsável *</label>
-        <select id="campoProfissional" class="w-full border rounded px-3 py-2 text-sm"></select>
+      <div class="agenda-field">
+        <label for="listaServicos">Selecionar serviço: *</label>
+        <select id="listaServicos" aria-label="Selecionar serviço"></select>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Data do atendimento *</label>
-          <input type="date" id="campoData" class="w-full border rounded px-3 py-2 text-sm">
+      <div class="agenda-field">
+        <label for="campoProfissional">Profissional: *</label>
+        <select id="campoProfissional"></select>
+      </div>
+      <div class="agenda-field">
+        <label for="campoData">Data: *</label>
+        <input type="date" id="campoData">
+      </div>
+
+      <button type="button" id="escolherHorario" class="agenda-dashed-button" onclick="alternarHorariosDisponiveis()">
+        <span aria-hidden="true">◷</span> Mostrar horários disponíveis
+      </button>
+      <div id="painelHorariosDisponiveis" class="agenda-slot-panel hidden" aria-live="polite">
+        <p class="agenda-slot-loading">Selecione data, profissional e duração.</p>
+      </div>
+
+      <div class="agenda-time-grid">
+        <div class="agenda-field">
+          <label for="campoHoraInicio">Hora de início: *</label>
+          <input type="time" id="campoHoraInicio" value="08:00" step="60" lang="pt-BR">
         </div>
-        <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Duração (min)</label>
-          <input type="number" id="campoDuracao" class="w-full border rounded px-3 py-2 text-sm bg-gray-50" readonly>
+        <div class="agenda-field">
+          <label for="campoHoraFim">Hora de término: *</label>
+          <input type="time" id="campoHoraFim" step="60" lang="pt-BR">
         </div>
       </div>
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Horário de início *</label>
-          <input type="time" id="campoHoraInicio" class="w-full border rounded px-3 py-2 text-sm">
-        </div>
-        <div>
-          <label class="block text-xs font-medium text-gray-600 mb-1">Horário de término</label>
-          <input type="time" id="campoHoraFim" class="w-full border rounded px-3 py-2 text-sm bg-gray-50" readonly>
-        </div>
+
+      <div class="agenda-field">
+        <label for="campoDuracao">Duração (min)</label>
+        <input type="number" id="campoDuracao" readonly>
       </div>
-      <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1">Valor (R$) *</label>
-        <input type="number" step="0.01" id="campoValor" class="w-full border rounded px-3 py-2 text-sm bg-gray-50" readonly>
+      <input type="hidden" id="campoValor">
+
+      <div class="agenda-field agenda-recurrence-field">
+        <label>Repetir agendamento:</label>
+        <button type="button" id="definirRecorrencia" class="agenda-dashed-button" onclick="alternarCamposRecorrencia()">
+          <span aria-hidden="true">↻</span> Definir recorrência
+        </button>
       </div>
-      <div>
-        <label for="buscaClienteExistente" class="block text-xs font-medium text-gray-600 mb-1">Buscar cliente cadastrado</label>
-        <input type="search" id="buscaClienteExistente" maxlength="100" autocomplete="off" aria-controls="resultadosBuscaCliente" aria-expanded="false" placeholder="Nome, WhatsApp ou código do cliente" class="w-full border rounded px-3 py-2 text-sm">
+      <div id="recorrenciaCampos" class="agenda-recurrence-grid hidden">
+        <label>Repetir
+          <select id="campoRecorrencia">
+            <option value="nenhuma">Não repetir</option>
+            <option value="diaria">Diariamente</option>
+            <option value="semanal">Semanalmente</option>
+            <option value="quinzenal">A cada 2 semanas</option>
+            <option value="mensal">Mensalmente</option>
+          </select>
+        </label>
+        <label id="repetirAteCampo" class="hidden">Repetir até
+          <input type="date" id="campoRepetirAte">
+        </label>
+      </div>
+      <?php if ($podeGerenciarTudo): ?>
+        <label class="agenda-fit-check">
+          <input id="campoEncaixeForcado" type="checkbox">
+          Permitir encaixe com sobreposição
+        </label>
+      <?php endif; ?>
+
+      <div class="agenda-field">
+        <label for="campoObservacoes">Observações:</label>
+        <textarea id="campoObservacoes" rows="3" maxlength="1000" placeholder="Opcional. Digite aqui o que será usado com esse campo"></textarea>
+      </div>
+
+      <section class="agenda-client-section">
+        <h3><span aria-hidden="true">♙</span> Dados do Cliente</h3>
+        <div class="agenda-field">
+          <label for="buscaClienteExistente" class="agenda-search-label">Buscar cliente</label>
+          <input type="search" id="buscaClienteExistente" maxlength="100" autocomplete="off" aria-controls="resultadosBuscaCliente" aria-expanded="false" placeholder="Nome, WhatsApp ou código do cliente">
+        </div>
         <p id="estadoBuscaCliente" class="agenda-client-search-status" role="status" aria-live="polite" hidden></p>
         <div id="resultadosBuscaCliente" class="agenda-client-search-results" role="group" aria-label="Resultados da busca de clientes" hidden></div>
         <p id="clienteSelecionadoInfo" class="agenda-client-selection" role="status" aria-live="polite" hidden></p>
         <input type="hidden" id="campoClienteId" name="cliente_id" value="0">
-      </div>
-      <div>
-        <label for="campoClienteNome" class="block text-xs font-medium text-gray-600 mb-1">Nome do cliente *</label>
-        <input type="text" id="campoClienteNome" maxlength="150" class="w-full border rounded px-3 py-2 text-sm" required>
-      </div>
-      <div>
-        <label for="campoClienteWhatsapp" class="block text-xs font-medium text-gray-600 mb-1">WhatsApp do cliente *</label>
-        <input type="tel" id="campoClienteWhatsapp" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="(11) 99999-9999" class="w-full border rounded px-3 py-2 text-sm" required>
-      </div>
-      <div>
-        <label class="block text-xs font-medium text-gray-600 mb-1">Data de nascimento (opcional)</label>
-        <input type="date" id="campoClienteNascimento" class="w-full border rounded px-3 py-2 text-sm">
-      </div>
-      <section id="observacaoAgendamento" class="hidden rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-slate-700" aria-live="polite">
-        <h3 class="font-semibold">Observações do agendamento</h3>
-        <p id="textoObservacaoAgendamento" class="mt-1 whitespace-pre-wrap break-words"></p>
+        <div class="agenda-field">
+          <label for="campoClienteNome">Nome: *</label>
+          <input type="text" id="campoClienteNome" maxlength="150" placeholder="Nome do Cliente" required>
+        </div>
+        <div class="agenda-field">
+          <label for="campoClienteWhatsapp">Telefone: *</label>
+          <input type="tel" id="campoClienteWhatsapp" maxlength="20" autocomplete="tel" inputmode="tel" placeholder="(11) 99999-9999" required>
+        </div>
+        <div class="agenda-field">
+          <label for="campoClienteNascimento">Data de nascimento:</label>
+          <input type="date" id="campoClienteNascimento" placeholder="DD/MM/AAAA">
+        </div>
       </section>
+
       <section id="areaStatusAgendamento" class="hidden space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <div class="flex items-center justify-between gap-3 text-sm">
           <h3 class="font-semibold text-slate-800">Status do atendimento</h3>
           <span id="statusAtualAgendamento" class="rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-700"></span>
         </div>
-        <div id="acoesStatusAgendamento" class="hidden flex flex-wrap gap-2">
-          <button id="marcarAusenteAgendamento" type="button" class="rounded-lg border border-amber-300 px-3 py-2 text-sm font-medium text-amber-800 hover:bg-amber-50">Marcar como Ausente</button>
-          <?php if ($tipoUsuario === 'owner'): ?>
-            <button id="iniciarConclusaoAgendamento" type="button" class="rounded-lg bg-emerald-600 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-700">Concluir atendimento</button>
-          <?php endif; ?>
-        </div>
-        <?php if ($tipoUsuario === 'owner'): ?>
-          <div id="areaPagamentoConclusao" class="hidden space-y-2 rounded-lg border border-emerald-200 bg-white p-3">
-            <label for="formaPagamentoConclusao" class="block text-xs font-semibold text-slate-700">Forma de pagamento *</label>
-            <select id="formaPagamentoConclusao" class="w-full rounded border px-3 py-2 text-sm" required>
-              <option value="">Selecione</option>
-              <option value="dinheiro">Dinheiro</option>
-              <option value="cartao_debito">Cartão de débito</option>
-              <option value="cartao_credito">Cartão de crédito</option>
-              <option value="pix">PIX</option>
-              <option value="outro">Outro</option>
-            </select>
-            <p id="erroConclusaoAgendamento" class="hidden text-sm text-red-700" role="alert"></p>
-            <button id="confirmarConclusaoAgendamento" type="button" class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700">Registrar pagamento e concluir</button>
-          </div>
-        <?php endif; ?>
         <p id="erroStatusAgendamento" class="hidden text-sm text-red-700" role="alert"></p>
       </section>
-      <div id="recorrenciaCampos" class="grid grid-cols-2 gap-3">
-        <label class="text-xs font-medium text-gray-600">Repetir
-          <select id="campoRecorrencia" class="mt-1 w-full rounded border px-3 py-2 text-sm">
-            <option value="nenhuma">Não repetir</option><option value="diaria">Diariamente</option>
-            <option value="semanal">Semanalmente</option><option value="quinzenal">A cada 2 semanas</option>
-            <option value="mensal">Mensalmente</option>
-          </select>
-        </label>
-        <label id="repetirAteCampo" class="hidden text-xs font-medium text-gray-600">Repetir até
-          <input type="date" id="campoRepetirAte" class="mt-1 w-full rounded border px-3 py-2 text-sm">
-        </label>
-      </div>
-      <?php if ($podeGerenciarTudo): ?>
-        <label class="flex items-center gap-2 text-sm text-gray-700">
-          <input id="campoEncaixeForcado" type="checkbox" class="rounded border-gray-300">
-          Permitir encaixe com sobreposição (não ignora bloqueios)
-        </label>
+      <?php if ($tipoUsuario === 'owner'): ?>
+        <section id="areaInserirPagamento" class="agenda-payment-section hidden">
+          <h3><span aria-hidden="true">$</span> Pagamento</h3>
+          <button type="button" id="mostrarPagamento" class="agenda-dashed-button">
+            <span aria-hidden="true">▣</span> Inserir pagamento
+          </button>
+          <div id="areaPagamentoAgendamento" class="agenda-payment-fields hidden">
+            <div class="agenda-field">
+              <label for="campoFormaPagamento">Forma de pagamento: *</label>
+              <select id="campoFormaPagamento">
+                <option value="">Selecione</option>
+                <option value="dinheiro">Dinheiro</option>
+                <option value="cartao_debito">Cartão de débito</option>
+                <option value="cartao_credito">Cartão de crédito</option>
+                <option value="pix">PIX</option>
+                <option value="outro">Outro</option>
+              </select>
+            </div>
+            <div class="agenda-field">
+              <label for="campoValorRecebido">Valor recebido: *</label>
+              <input type="number" id="campoValorRecebido" step="0.01" min="0.01" placeholder="R$ 0,00">
+            </div>
+            <p id="erroPagamentoAgendamento" class="hidden text-sm text-red-700" role="alert"></p>
+            <button type="button" id="iniciarConclusaoAgendamento" class="agenda-conclude-button hidden">Concluir atendimento</button>
+          </div>
+        </section>
       <?php endif; ?>
-
       <p id="modalErro" class="text-sm text-red-600 hidden"></p>
 
       <section id="areaCancelamentoAgendamento" class="hidden space-y-2 rounded-lg border border-red-200 bg-red-50 p-3">
@@ -1383,34 +1609,16 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
       </section>
 
       <p id="erroExclusaoAgendamento" class="hidden text-sm text-red-700" role="alert"></p>
-      <div class="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
-        <button id="excluirAgendamento" type="button" class="hidden w-full rounded-lg border border-red-300 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50 sm:w-auto">Excluir agendamento</button>
-        <div class="flex flex-wrap justify-end gap-2">
-          <button type="button" onclick="fecharModal()" class="px-4 py-2 text-sm text-gray-600 hover:underline">Fechar</button>
-          <button id="iniciarCancelamentoAgendamento" type="button" class="hidden rounded-lg border border-red-200 px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Cancelar agendamento</button>
-          <button onclick="irParaConfirmacao()" class="px-4 py-2 text-sm bg-purple-600 text-white rounded hover:bg-purple-700">Continuar</button>
-        </div>
+      <div class="agenda-edit-actions">
+        <button id="excluirAgendamento" type="button" class="hidden agenda-delete-button">Excluir agendamento</button>
+        <button id="marcarAusenteAgendamento" type="button" class="hidden agenda-absent-button">Marcar como ausente</button>
+        <button id="iniciarCancelamentoAgendamento" type="button" class="hidden agenda-cancel-button">Cancelar agendamento</button>
       </div>
     </div>
-
-    <!-- Etapa de confirmação -->
-    <div id="modalEtapaConfirmacao" class="hidden space-y-3">
-      <div class="bg-gray-50 rounded-lg p-4 text-sm text-gray-700 space-y-1">
-        <p><strong>Cliente:</strong> <span id="resumoCliente"></span></p>
-        <p><strong>Serviços:</strong> <span id="resumoServico"></span></p>
-        <p><strong>Profissional:</strong> <span id="resumoProfissional"></span></p>
-        <p><strong>Data:</strong> <span id="resumoData"></span></p>
-        <p><strong>Horário:</strong> <span id="resumoHorario"></span></p>
-        <p><strong>Valor:</strong> <span id="resumoValor"></span></p>
-        <p id="resumoRecorrenciaLinha" class="hidden"><strong>Recorrência:</strong> <span id="resumoRecorrencia"></span></p>
-        <p id="resumoEncaixeLinha" class="hidden text-amber-700"><strong>Encaixe:</strong> horário com sobreposição</p>
-        <p class="text-xs text-gray-400 pt-1">Registrado por: <?= htmlspecialchars($usuarioNome) ?></p>
-      </div>
-      <p id="confirmacaoErro" class="text-sm text-red-600 hidden"></p>
-      <div class="flex justify-end gap-2 pt-2">
-        <button onclick="voltarParaForm()" class="px-4 py-2 text-sm text-gray-600 hover:underline">Voltar e editar</button>
-        <button onclick="confirmarSalvar()" class="px-4 py-2 text-sm bg-green-600 text-white rounded hover:bg-green-700">Confirmar agendamento</button>
-      </div>
+    <div id="modalEtapaConfirmacao" class="hidden"></div>
+    <div id="agendaModalFooter" class="agenda-modal-footer">
+      <button type="button" onclick="confirmarSalvar()" id="botaoAgendar" class="agenda-save-button">Agendar</button>
+      <button type="button" onclick="fecharModal()" class="agenda-close-button">Fechar</button>
     </div>
   </div>
 </div>
@@ -1434,10 +1642,22 @@ let csrfToken = '';
 let buscaClientesTimeout = null;
 let buscaClientesSequencia = 0;
 let clientesEncontrados = [];
+let horarioFinalManual = false;
+let servicoSelecionadoId = 0;
+let servicoIdsOriginais = [];
+let servicoFoiAlterado = false;
+let pagamentoRegistradoAgendamento = 0;
 
-const hoje = new Date();
-hoje.setMinutes(hoje.getMinutes() - hoje.getTimezoneOffset());
-document.getElementById('filtroData').value = hoje.toISOString().slice(0, 10);
+const partesHojeBrasil = new Intl.DateTimeFormat('pt-BR', {
+  timeZone: 'America/Sao_Paulo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+}).formatToParts(new Date()).reduce((partes, parte) => {
+  partes[parte.type] = parte.value;
+  return partes;
+}, {});
+document.getElementById('filtroData').value = `${partesHojeBrasil.year}-${partesHojeBrasil.month}-${partesHojeBrasil.day}`;
 
 function escaparHtml(valor) {
   return String(valor).replace(/[&<>"']/g, caractere => ({
@@ -1637,34 +1857,128 @@ async function executarBuscaClientes(termo, sequencia) {
 }
 
 function servicosMarcados() {
-  return Array.from(document.querySelectorAll('.servicoSelecionado:checked')).map(campo => Number(campo.value));
+  if (!servicoFoiAlterado && servicoIdsOriginais.length) {
+    return servicoIdsOriginais;
+  }
+  return servicoSelecionadoId > 0 ? [servicoSelecionadoId] : [];
 }
 
 function renderizarListaServicos(selecionados = []) {
-  const marcados = new Set(selecionados.map(Number));
-  document.getElementById('listaServicos').innerHTML = servicosDisponiveis.map(servico => {
+  const selecionadosValidos = selecionados.map(Number).filter(Boolean);
+  const lista = document.getElementById('listaServicos');
+  lista.innerHTML = '<option value="">Selecione um serviço</option>' + servicosDisponiveis.map(servico => {
     const id = Number(servico.id);
-    const selecionado = marcados.has(id);
     const inativo = servico.status !== 'ativo';
-    return `<label class="flex items-center justify-between gap-3 rounded px-2 py-1.5 text-sm hover:bg-gray-50 ${inativo ? 'text-gray-400' : 'text-gray-700'}">
-      <span class="flex min-w-0 items-center gap-2"><input class="servicoSelecionado" type="checkbox" value="${id}" ${selecionado ? 'checked' : ''} ${inativo && !selecionado ? 'disabled' : ''}>
-      <span class="truncate">${escaparHtml(servico.nome)}${inativo ? ' (inativo)' : ''}</span></span>
-      <span class="shrink-0 text-xs">${Number(servico.duracao_min)} min · R$ ${Number(servico.preco).toFixed(2).replace('.', ',')}</span></label>`;
-  }).join('') || '<p class="p-2 text-sm text-gray-500">Nenhum serviço cadastrado.</p>';
-  document.querySelectorAll('.servicoSelecionado').forEach(campo => campo.addEventListener('change', recalcularDuracaoEValor));
+    const permiteInativo = inativo && selecionadosValidos.includes(id);
+    return `<option value="${id}" ${inativo && !permiteInativo ? 'disabled' : ''}>${escaparHtml(servico.nome)} — ${Number(servico.duracao_min)} min · R$ ${Number(servico.preco).toFixed(2).replace('.', ',')}${inativo ? ' (inativo)' : ''}</option>`;
+  }).join('');
+  servicoSelecionadoId = selecionadosValidos.length ? selecionadosValidos[0] : 0;
+  lista.value = servicoSelecionadoId ? String(servicoSelecionadoId) : '';
+  lista.onchange = () => {
+    servicoFoiAlterado = true;
+    servicoSelecionadoId = Number(lista.value) || 0;
+    recalcularDuracaoEValor();
+  };
 }
 
-function recalcularDuracaoEValor() {
+function recalcularDuracaoEValor(forcarRecalculoFim = true) {
   const ids = new Set(servicosMarcados());
   const escolhidos = servicosDisponiveis.filter(servico => ids.has(Number(servico.id)));
   const duracao = escolhidos.reduce((soma, servico) => soma + Number(servico.duracao_min), 0);
   const valor = escolhidos.reduce((soma, servico) => soma + Number(servico.preco), 0);
   document.getElementById('campoDuracao').value = duracao || '';
   document.getElementById('campoValor').value = escolhidos.length ? valor.toFixed(2) : '';
-  recalcularHoraFim();
+  const exibido = document.getElementById('campoValorExibido');
+  if (exibido) exibido.value = `R$ ${escolhidos.length ? valor.toFixed(2).replace('.', ',') : '0,00'}`;
+  if (forcarRecalculoFim) horarioFinalManual = false;
+  recalcularHoraFim(forcarRecalculoFim);
+  if (!document.getElementById('painelHorariosDisponiveis').classList.contains('hidden')) {
+    window.setTimeout(carregarHorariosDisponiveis, 0);
+  }
 }
 
-function recalcularHoraFim() {
+function alternarCamposRecorrencia() {
+  const campos = document.getElementById('recorrenciaCampos');
+  campos.classList.toggle('hidden');
+  if (!campos.classList.contains('hidden')) document.getElementById('campoRecorrencia').focus();
+}
+
+function alternarPagamento() {
+  const area = document.getElementById('areaPagamentoAgendamento');
+  area.classList.toggle('hidden');
+  const conclui = document.getElementById('iniciarConclusaoAgendamento');
+  if (conclui) conclui.classList.toggle('hidden', area.classList.contains('hidden'));
+  if (!area.classList.contains('hidden')) {
+    document.getElementById('campoFormaPagamento').focus();
+  }
+}
+
+let carregamentoHorarios = 0;
+
+async function carregarHorariosDisponiveis() {
+  const painel = document.getElementById('painelHorariosDisponiveis');
+  const data = document.getElementById('campoData').value;
+  const profissionalId = document.getElementById('campoProfissional').value;
+  const duracao = document.getElementById('campoDuracao').value;
+  painel.classList.remove('hidden');
+  document.getElementById('escolherHorario').textContent = 'Atualizar horários disponíveis';
+
+  if (!data || !profissionalId || !duracao) {
+    painel.innerHTML = '<p class="agenda-slot-empty">Selecione data, profissional e pelo menos um serviço.</p>';
+    return;
+  }
+
+  const requisicao = ++carregamentoHorarios;
+  painel.innerHTML = '<p class="agenda-slot-loading">Carregando horários livres...</p>';
+  try {
+    const params = new URLSearchParams({
+      acao: 'horarios_disponiveis',
+      data,
+      profissional_id: profissionalId,
+      duracao,
+    });
+    if (agendamentoEmEdicaoId) params.set('ignorar_id', String(agendamentoEmEdicaoId));
+    const resposta = await fetch(`${BASE}?${params}`);
+    const json = await resposta.json();
+    if (!resposta.ok || !json.ok) throw new Error(json.erro || 'Não foi possível carregar os horários disponíveis.');
+    if (requisicao !== carregamentoHorarios) return;
+
+    if (!Array.isArray(json.horarios) || json.horarios.length === 0) {
+      painel.innerHTML = '<p class="agenda-slot-empty">Nenhum horário livre está disponível para esta data e duração.</p>';
+      return;
+    }
+
+    painel.innerHTML = `<div class="agenda-slot-list" role="list" aria-label="Horários disponíveis">
+      ${json.horarios.map(hora => `<button type="button" role="listitem" data-hora-livre="${escaparHtml(hora)}">${escaparHtml(hora)}</button>`).join('')}
+    </div>`;
+    painel.querySelectorAll('[data-hora-livre]').forEach(botao => {
+      botao.addEventListener('click', () => {
+        horarioFinalManual = false;
+        document.getElementById('campoHoraInicio').value = botao.dataset.horaLivre;
+        recalcularHoraFim(true);
+        painel.classList.add('hidden');
+        document.getElementById('escolherHorario').textContent = 'Mostrar horários disponíveis';
+      });
+    });
+  } catch (falha) {
+    if (requisicao === carregamentoHorarios) {
+      painel.innerHTML = `<p class="agenda-slot-error">${escaparHtml(falha.message || 'Erro ao carregar os horários.')}</p>`;
+    }
+  }
+}
+
+function alternarHorariosDisponiveis() {
+  const painel = document.getElementById('painelHorariosDisponiveis');
+  if (!painel.classList.contains('hidden')) {
+    painel.classList.add('hidden');
+    document.getElementById('escolherHorario').textContent = 'Mostrar horários disponíveis';
+    return;
+  }
+  carregarHorariosDisponiveis();
+}
+
+function recalcularHoraFim(forcarRecalculoFim = true) {
+  if (horarioFinalManual && !forcarRecalculoFim) return;
   const inicio = document.getElementById('campoHoraInicio').value;
   const duracao = parseInt(document.getElementById('campoDuracao').value || '0', 10);
   if (!inicio || !duracao) return;
@@ -1675,7 +1989,37 @@ function recalcularHoraFim() {
   document.getElementById('campoHoraFim').value = `${hFim}:${mFim}`;
 }
 
-document.getElementById('campoHoraInicio').addEventListener('change', recalcularHoraFim);
+document.getElementById('campoHoraInicio').addEventListener('change', () => {
+  horarioFinalManual = false;
+  recalcularHoraFim(true);
+});
+function validarHorarioInicioFim() {
+  const inicio = document.getElementById('campoHoraInicio').value;
+  const fim = document.getElementById('campoHoraFim').value;
+  if (!inicio || !fim) return true;
+  const padraoHorario = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  if (!padraoHorario.test(inicio) || !padraoHorario.test(fim)) {
+    document.getElementById('modalErro').textContent = 'Informe os horários no formato de 24 horas (HH:MM).';
+    document.getElementById('modalErro').classList.remove('hidden');
+    return false;
+  }
+  horarioFinalManual = inicio < fim;
+  if (!horarioFinalManual) {
+    document.getElementById('modalErro').textContent = 'O horário de término deve ser posterior ao horário de início.';
+    document.getElementById('modalErro').classList.remove('hidden');
+  } else {
+    document.getElementById('modalErro').classList.add('hidden');
+  }
+  return horarioFinalManual;
+}
+document.getElementById('campoHoraInicio').addEventListener('input', validarHorarioInicioFim);
+document.getElementById('campoHoraFim').addEventListener('change', validarHorarioInicioFim);
+document.getElementById('campoData').addEventListener('change', () => {
+  if (!document.getElementById('painelHorariosDisponiveis').classList.contains('hidden')) carregarHorariosDisponiveis();
+});
+document.getElementById('campoProfissional').addEventListener('change', () => {
+  if (!document.getElementById('painelHorariosDisponiveis').classList.contains('hidden')) carregarHorariosDisponiveis();
+});
 document.getElementById('campoClienteWhatsapp').addEventListener('input', atualizarFormatoWhatsapp);
 document.getElementById('campoClienteNome').addEventListener('input', invalidarClienteSelecionado);
 document.getElementById('campoClienteWhatsapp').addEventListener('input', invalidarClienteSelecionado);
@@ -1692,7 +2036,7 @@ document.getElementById('excluirAgendamento').addEventListener('click', excluirA
 document.getElementById('marcarAusenteAgendamento').addEventListener('click', marcarAusenteAgendamento);
 <?php if ($tipoUsuario === 'owner'): ?>
 document.getElementById('iniciarConclusaoAgendamento').addEventListener('click', iniciarConclusaoAgendamento);
-document.getElementById('confirmarConclusaoAgendamento').addEventListener('click', concluirAgendamento);
+document.getElementById('mostrarPagamento').addEventListener('click', alternarPagamento);
 <?php endif; ?>
 document.getElementById('campoRecorrencia').addEventListener('change', () => {
   document.getElementById('repetirAteCampo').classList.toggle('hidden', document.getElementById('campoRecorrencia').value === 'nenhuma');
@@ -1701,11 +2045,20 @@ document.getElementById('campoRecorrencia').addEventListener('change', () => {
 function abrirModalNovo(horaSugerida, profissionalIdSugerido) {
   resetarBuscaClientes();
   agendamentoEmEdicaoId = 0;
-  document.getElementById('modalTitulo').textContent = 'Novo agendamento';
-  document.getElementById('recorrenciaCampos').classList.remove('hidden');
+  horarioFinalManual = false;
+  servicoIdsOriginais = [];
+  servicoFoiAlterado = false;
+  document.getElementById('modalTitulo').textContent = 'Criar Agendamento';
+  document.getElementById('botaoAgendar').textContent = 'Agendar';
+  pagamentoRegistradoAgendamento = 0;
+  document.getElementById('recorrenciaCampos').classList.add('hidden');
   document.getElementById('campoRecorrencia').value = 'nenhuma';
   document.getElementById('campoRepetirAte').value = '';
   document.getElementById('repetirAteCampo').classList.add('hidden');
+  document.getElementById('campoObservacoes').value = '';
+  document.getElementById('areaPagamentoAgendamento').classList.add('hidden');
+  document.getElementById('campoFormaPagamento').value = '';
+  document.getElementById('campoValorRecebido').value = '';
   const campoEncaixe = document.getElementById('campoEncaixeForcado');
   if (campoEncaixe) campoEncaixe.checked = false;
   renderizarListaServicos();
@@ -1714,16 +2067,15 @@ function abrirModalNovo(horaSugerida, profissionalIdSugerido) {
   document.getElementById('campoClienteNome').value = '';
   document.getElementById('campoClienteWhatsapp').value = '';
   document.getElementById('campoClienteNascimento').value = '';
-  document.getElementById('observacaoAgendamento').classList.add('hidden');
-  document.getElementById('textoObservacaoAgendamento').textContent = '';
+  document.getElementById('campoObservacoes').value = '';
   document.getElementById('iniciarCancelamentoAgendamento').classList.add('hidden');
+  document.getElementById('marcarAusenteAgendamento').classList.add('hidden');
   document.getElementById('areaCancelamentoAgendamento').classList.add('hidden');
   document.getElementById('motivoCancelamentoAgendamento').value = '';
   document.getElementById('erroCancelamentoAgendamento').classList.add('hidden');
   document.getElementById('areaStatusAgendamento').classList.add('hidden');
-  if (document.getElementById('areaPagamentoConclusao')) document.getElementById('areaPagamentoConclusao').classList.add('hidden');
+  if (document.getElementById('areaInserirPagamento')) document.getElementById('areaInserirPagamento').classList.add('hidden');
   document.getElementById('erroStatusAgendamento').classList.add('hidden');
-  if (document.getElementById('erroConclusaoAgendamento')) document.getElementById('erroConclusaoAgendamento').classList.add('hidden');
   document.getElementById('excluirAgendamento').classList.add('hidden');
   document.getElementById('erroExclusaoAgendamento').classList.add('hidden');
   if (profissionalIdSugerido) document.getElementById('campoProfissional').value = profissionalIdSugerido;
@@ -1741,19 +2093,25 @@ async function abrirModalEdicao(id) {
   const ag = json.agendamento;
 
   agendamentoEmEdicaoId = ag.id;
-  document.getElementById('modalTitulo').textContent = `Editar agendamento ${ag.codigo}`;
+  document.getElementById('modalTitulo').textContent = `Editar Agendamento`;
+  document.getElementById('botaoAgendar').textContent = 'Salvar';
   const observacoes = String(ag.observacoes || '').trim();
-  document.getElementById('textoObservacaoAgendamento').textContent = observacoes;
-  document.getElementById('observacaoAgendamento').classList.toggle('hidden', observacoes === '');
+  document.getElementById('campoObservacoes').value = observacoes;
   document.getElementById('iniciarCancelamentoAgendamento').classList.toggle('hidden', ag.status !== 'agendado');
+  document.getElementById('marcarAusenteAgendamento').classList.toggle('hidden', ag.status !== 'agendado');
   document.getElementById('areaStatusAgendamento').classList.remove('hidden');
   document.getElementById('statusAtualAgendamento').textContent = nomeStatusAgendamento(ag);
-  document.getElementById('acoesStatusAgendamento').classList.toggle('hidden', ag.status !== 'agendado');
   document.getElementById('erroStatusAgendamento').classList.add('hidden');
-  if (document.getElementById('areaPagamentoConclusao')) document.getElementById('areaPagamentoConclusao').classList.add('hidden');
-  if (document.getElementById('erroConclusaoAgendamento')) document.getElementById('erroConclusaoAgendamento').classList.add('hidden');
-  const formaPagamento = document.getElementById('formaPagamentoConclusao');
-  if (formaPagamento) formaPagamento.value = '';
+  if (document.getElementById('areaInserirPagamento')) {
+    document.getElementById('areaInserirPagamento').classList.toggle('hidden', ag.status === 'cancelado');
+  }
+  document.getElementById('areaPagamentoAgendamento').classList.add('hidden');
+  pagamentoRegistradoAgendamento = Number(ag.pagamentos_quantidade || 0) > 0 ? 1 : 0;
+  if (document.getElementById('iniciarConclusaoAgendamento')) {
+    document.getElementById('iniciarConclusaoAgendamento').classList.add('hidden');
+  }
+  document.getElementById('campoFormaPagamento').value = '';
+  document.getElementById('campoValorRecebido').value = '';
   document.getElementById('areaCancelamentoAgendamento').classList.add('hidden');
   document.getElementById('motivoCancelamentoAgendamento').value = '';
   document.getElementById('erroCancelamentoAgendamento').classList.add('hidden');
@@ -1762,12 +2120,15 @@ async function abrirModalEdicao(id) {
   document.getElementById('recorrenciaCampos').classList.add('hidden');
   const campoEncaixe = document.getElementById('campoEncaixeForcado');
   if (campoEncaixe) campoEncaixe.checked = Number(ag.encaixe_forcado) === 1;
-  renderizarListaServicos(ag.servico_ids || [ag.servico_id]);
+  servicoIdsOriginais = (ag.servico_ids || [ag.servico_id]).map(Number);
+  servicoFoiAlterado = false;
+  renderizarListaServicos(servicoIdsOriginais);
   document.getElementById('campoProfissional').value = ag.profissional_id;
   document.getElementById('campoData').value = ag.data_atendimento;
   document.getElementById('campoHoraInicio').value = ag.hora_inicio;
   document.getElementById('campoHoraFim').value = ag.hora_fim;
-  recalcularDuracaoEValor();
+  horarioFinalManual = true;
+  recalcularDuracaoEValor(false);
   selecionarCliente({
     id: ag.cliente_id,
     codigo: ag.cliente_codigo,
@@ -1800,11 +2161,7 @@ function iniciarCancelamentoAgendamento() {
 }
 
 function iniciarConclusaoAgendamento() {
-  const area = document.getElementById('areaPagamentoConclusao');
-  if (!area) return;
-  document.getElementById('erroConclusaoAgendamento').classList.add('hidden');
-  area.classList.remove('hidden');
-  document.getElementById('formaPagamentoConclusao').focus();
+  concluirAgendamento();
 }
 
 async function marcarAusenteAgendamento() {
@@ -1836,30 +2193,31 @@ async function marcarAusenteAgendamento() {
 
 async function concluirAgendamento() {
   if (!agendamentoEmEdicaoId) return;
-  const formaPagamento = document.getElementById('formaPagamentoConclusao').value;
-  const erro = document.getElementById('erroConclusaoAgendamento');
-  const botao = document.getElementById('confirmarConclusaoAgendamento');
-  if (!formaPagamento) {
-    erro.textContent = 'Selecione a forma de pagamento antes de concluir.';
-    erro.classList.remove('hidden');
-    return;
-  }
-
+  const erro = document.getElementById('erroStatusAgendamento');
+  const botao = document.getElementById('iniciarConclusaoAgendamento');
   botao.disabled = true;
   erro.classList.add('hidden');
   try {
+    const formaPagamento = document.getElementById('campoFormaPagamento').value;
+    const valorRecebido = Number(document.getElementById('campoValorRecebido').value);
     const body = new URLSearchParams({
       acao: 'concluir',
       id: String(agendamentoEmEdicaoId),
-      forma_pagamento: formaPagamento,
       csrf_token: csrfToken,
     });
+    if (!pagamentoRegistradoAgendamento) {
+      if (!formaPagamento || !Number.isFinite(valorRecebido) || valorRecebido <= 0) {
+        throw new Error('Informe o pagamento antes de concluir o atendimento.');
+      }
+      body.set('forma_pagamento', formaPagamento);
+      body.set('valor_recebido', valorRecebido.toFixed(2));
+    }
     const resposta = await fetch(BASE, { method: 'POST', body });
     const json = await resposta.json();
     if (!resposta.ok || !json.ok) throw new Error(json.erro || 'Não foi possível concluir o atendimento.');
     fecharModal();
     await carregarAgenda();
-    window.alert(json.mensagem || 'Atendimento concluído e pagamento registrado.');
+    window.alert(json.mensagem || 'Atendimento concluído.');
   } catch (falha) {
     erro.textContent = falha.message || 'Falha ao concluir o atendimento.';
     erro.classList.remove('hidden');
@@ -1949,17 +2307,23 @@ function irParaConfirmacao() {
   const clienteNascimento = document.getElementById('campoClienteNascimento').value;
   const clienteId = document.getElementById('campoClienteId').value;
   const hojeIso = dataIso(new Date());
+  const padraoHorario = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 
   const frequencia = document.getElementById('campoRecorrencia').value;
   const repetirAte = document.getElementById('campoRepetirAte').value;
-  if (!idsServicos.length || !profissionalId || !data || !horaInicio || !horaFim || !valor
+  if (!idsServicos.length || !profissionalId || !data || !horaInicio || !horaFim
+      || !padraoHorario.test(horaInicio) || !padraoHorario.test(horaFim) || horaFim <= horaInicio || !valor
       || !clienteNome || !clienteWhatsapp
       || (clienteId !== '0' && (!/^\d+$/.test(clienteId) || Number(clienteId) < 1))
       || (clienteNascimento && (Number.isNaN(Date.parse(clienteNascimento)) || clienteNascimento > hojeIso))) {
     const erro = document.getElementById('modalErro');
-    erro.textContent = clienteNascimento && clienteNascimento > hojeIso
-      ? 'A data de nascimento não pode ser futura.'
-      : 'Preencha todos os campos obrigatórios e confira a data de nascimento.';
+    erro.textContent = !padraoHorario.test(horaInicio) || !padraoHorario.test(horaFim)
+      ? 'Informe os horários no formato de 24 horas (HH:MM).'
+      : (!horaFim || horaFim <= horaInicio
+        ? 'O horário de término deve ser posterior ao horário de início.'
+        : (clienteNascimento && clienteNascimento > hojeIso
+          ? 'A data de nascimento não pode ser futura.'
+          : 'Preencha todos os campos obrigatórios e confira a data de nascimento.'));
     erro.classList.remove('hidden');
     return;
   }
@@ -2004,6 +2368,26 @@ function formatarDataBR(data) {
 }
 
 async function confirmarSalvar() {
+  const ids = servicosMarcados();
+  const nomeCliente = document.getElementById('campoClienteNome').value.trim();
+  const whatsappCliente = document.getElementById('campoClienteWhatsapp').value.trim();
+  const data = document.getElementById('campoData').value;
+  const hora = document.getElementById('campoHoraInicio').value;
+  const horaFim = document.getElementById('campoHoraFim').value;
+  const frequencia = document.getElementById('campoRecorrencia').value;
+  const repetirAte = document.getElementById('campoRepetirAte').value;
+  const padraoHorario = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  if (!padraoHorario.test(hora) || !padraoHorario.test(horaFim) || !ids.length || !nomeCliente || !whatsappCliente || !data || horaFim <= hora
+      || (frequencia !== 'nenhuma' && (!repetirAte || repetirAte <= data))) {
+    const erro = document.getElementById('modalErro');
+    erro.textContent = !padraoHorario.test(hora) || !padraoHorario.test(horaFim)
+      ? 'Informe os horários no formato de 24 horas (HH:MM).'
+      : (horaFim <= hora
+        ? 'O horário de término deve ser posterior ao horário de início.'
+        : 'Preencha os campos obrigatórios e confira a recorrência.');
+    erro.classList.remove('hidden');
+    return;
+  }
   const body = new URLSearchParams({
     acao: 'salvar',
     id: agendamentoEmEdicaoId,
@@ -2011,9 +2395,11 @@ async function confirmarSalvar() {
     cliente_id: document.getElementById('campoClienteId').value,
     data_atendimento: document.getElementById('campoData').value,
     hora_inicio: document.getElementById('campoHoraInicio').value,
+    hora_fim: document.getElementById('campoHoraFim').value,
     cliente_nome: document.getElementById('campoClienteNome').value.trim(),
     cliente_whatsapp: document.getElementById('campoClienteWhatsapp').value.trim(),
     cliente_nascimento: document.getElementById('campoClienteNascimento').value,
+    observacoes: document.getElementById('campoObservacoes').value.trim(),
     csrf_token: csrfToken,
   });
   servicosMarcados().forEach(id => body.append('servico_ids[]', String(id)));
@@ -2022,6 +2408,12 @@ async function confirmarSalvar() {
   const campoEncaixe = document.getElementById('campoEncaixeForcado');
   if (campoEncaixe && campoEncaixe.checked) body.set('encaixe_forcado', '1');
 
+  const botaoSalvar = document.getElementById('botaoAgendar');
+  const textoBotao = botaoSalvar.textContent;
+  botaoSalvar.disabled = true;
+  botaoSalvar.textContent = 'Salvando...';
+  const erro = document.getElementById('modalErro');
+  erro.classList.add('hidden');
   try {
     const res = await fetch(BASE, { method: 'POST', body });
     const json = await res.json();
@@ -2029,9 +2421,11 @@ async function confirmarSalvar() {
     fecharModal();
     carregarAgenda();
   } catch (falha) {
-    const erro = document.getElementById('confirmacaoErro');
     erro.textContent = falha.message || 'Falha ao salvar o agendamento.';
     erro.classList.remove('hidden');
+  } finally {
+    botaoSalvar.disabled = false;
+    botaoSalvar.textContent = textoBotao;
   }
 }
 

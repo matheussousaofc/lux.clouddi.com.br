@@ -12,9 +12,10 @@ if (!in_array($tipo, ['owner', 'profissional'], true) || $companyId < 1) {
 
 $pdo = getDB();
 $stmt = $pdo->prepare('
-    SELECT nome_fantasia, status_mensalidade, plano, valor_mensalidade
-    FROM companies
-    WHERE id = ?
+    SELECT c.nome_fantasia, c.status_mensalidade, c.plano, c.valor_mensalidade, cs.ciclo, cs.valor_ciclo
+    FROM companies c
+    LEFT JOIN company_subscriptions cs ON cs.company_id = c.id
+    WHERE c.id = ?
 ');
 $stmt->execute([$companyId]);
 $empresa = $stmt->fetch();
@@ -26,6 +27,8 @@ if (!$empresa) {
 $ativa = empresaTemAcessoAtivo($companyId);
 $nomePlanoAtual = trim((string) ($empresa['plano'] ?? ''));
 $statusMensalidade = (string) ($empresa['status_mensalidade'] ?? '');
+$valorCiclo = $empresa['valor_ciclo'] ?? $empresa['valor_mensalidade'];
+$cicloAnual = ($empresa['ciclo'] ?? 'mensal') === 'anual';
 $planos = [];
 $opcoes = [];
 $selecionado = null;
@@ -100,8 +103,8 @@ require __DIR__ . '/../includes/app_navigation.php';
         <p class="mt-1 font-semibold text-slate-900"><?= hAssinatura($nomePlanoAtual !== '' ? $nomePlanoAtual : 'Não definido') ?></p>
       </div>
       <div class="rounded-lg border border-slate-200 p-4">
-        <p class="text-xs text-slate-500">Mensalidade cadastrada</p>
-        <p class="mt-1 font-semibold text-slate-900"><?= $empresa['valor_mensalidade'] !== null ? 'R$ ' . number_format((float) $empresa['valor_mensalidade'], 2, ',', '.') . ' /mês' : 'Não definida' ?></p>
+        <p class="text-xs text-slate-500">Valor cadastrado</p>
+        <p class="mt-1 font-semibold text-slate-900"><?= $valorCiclo !== null ? 'R$ ' . number_format((float) $valorCiclo, 2, ',', '.') . ($cicloAnual ? ' /ano' : ' /mês') : 'Não definido' ?></p>
       </div>
       <div class="rounded-lg border border-slate-200 p-4">
         <p class="text-xs text-slate-500">Status da mensalidade</p>
@@ -227,8 +230,8 @@ document.querySelectorAll('[data-plano-form]').forEach(form => {
   </p>
   <div class="mt-5 rounded-lg bg-slate-50 p-4 text-sm">
     <p><span class="text-slate-500">Plano:</span> <?= hAssinatura($nomePlanoAtual !== '' ? $nomePlanoAtual : 'Não definido') ?></p>
-    <p class="mt-1"><span class="text-slate-500">Mensalidade cadastrada:</span>
-      <?= $empresa['valor_mensalidade'] !== null ? 'R$ ' . number_format((float) $empresa['valor_mensalidade'], 2, ',', '.') : 'Não definida' ?>
+    <p class="mt-1"><span class="text-slate-500">Valor cadastrado:</span>
+      <?= $valorCiclo !== null ? 'R$ ' . number_format((float) $valorCiclo, 2, ',', '.') . ($cicloAnual ? ' /ano' : ' /mês') : 'Não definido' ?>
     </p>
   </div>
   <p class="mt-4 text-xs leading-5 text-amber-800">O sistema ainda não possui gateway de pagamento configurado. Esta tela informa o status gerenciado manualmente; não há cobrança ou confirmação automática.</p>

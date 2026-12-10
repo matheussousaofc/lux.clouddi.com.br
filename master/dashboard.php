@@ -14,6 +14,8 @@ $receitaPrevista = (float) $pdo->query("SELECT COALESCE(SUM(valor_mensalidade),0
 $receitaEmRisco  = (float) $pdo->query("SELECT COALESCE(SUM(valor_mensalidade),0) FROM companies WHERE status_mensalidade IN ('atrasada','suspensa')")->fetchColumn();
 
 $totalServicos = (int) $pdo->query('SELECT COUNT(*) FROM servicos')->fetchColumn();
+$assinaturasAtivas = (int) $pdo->query("SELECT COUNT(*) FROM company_subscriptions WHERE status = 'ativa'")->fetchColumn();
+$assinaturasPendentes = (int) $pdo->query("SELECT COUNT(*) FROM company_subscriptions WHERE status IN ('pendente','atrasada')")->fetchColumn();
 $nomeMaster = trim((string) ($_SESSION['nome'] ?? ''));
 
 $ultimasEmpresas = $pdo->query('
@@ -80,6 +82,12 @@ $totalEmpresasParaBarra = max(1, $totalEmpresas);
     </div>
   </section>
 
+  <section class="grid gap-4 md:grid-cols-3" aria-label="Resumo de assinaturas e cobranças">
+    <article class="rounded-xl border bg-white p-5 shadow-sm"><h2 class="text-sm font-semibold">Assinaturas ativas</h2><p class="mt-2 text-2xl font-bold"><?= $assinaturasAtivas ?></p><a class="mt-2 inline-block text-sm text-indigo-800 underline" href="/master/assinaturas.php">Ver assinaturas</a></article>
+    <article class="rounded-xl border bg-white p-5 shadow-sm"><h2 class="text-sm font-semibold">Assinaturas pendentes ou atrasadas</h2><p class="mt-2 text-2xl font-bold"><?= $assinaturasPendentes ?></p><p class="mt-2 text-xs text-slate-600">Status manual, não confirma pagamento.</p></article>
+    <article class="rounded-xl border bg-white p-5 shadow-sm"><h2 class="text-sm font-semibold">Cobranças recentes</h2><p class="mt-2 text-sm text-slate-600">Indisponíveis: ainda não há gateway integrado.</p><a class="mt-2 inline-block text-sm text-indigo-800 underline" href="/master/financeiro.php">Abrir financeiro</a></article>
+  </section>
+
   <section class="master-metric-grid" aria-label="Indicadores da plataforma">
     <article class="master-metric-card">
       <div class="master-metric-card__heading">
@@ -99,7 +107,7 @@ $totalEmpresasParaBarra = max(1, $totalEmpresas);
         </span>
       </div>
       <p class="master-metric-card__value is-success"><?= moeda($receitaPrevista) ?></p>
-      <p class="master-metric-card__note">mensalidades de empresas ativas</p>
+      <p class="master-metric-card__note">equivalente mensal de empresas ativas; não é pagamento recebido</p>
     </article>
     <article class="master-metric-card">
       <div class="master-metric-card__heading">

@@ -88,8 +88,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
                 $statusAssinatura = $status_mensalidade;
                 $stmtAssinatura = $pdo->prepare('
                     INSERT INTO company_subscriptions
-                        (codigo, company_id, plan_id, status, inicio_vigencia, proxima_cobranca)
-                    VALUES (?, ?, ?, ?, IF(? = ?, CURRENT_DATE, NULL),
+                        (codigo, company_id, plan_id, status, valor_ciclo, inicio_vigencia, proxima_cobranca)
+                    VALUES (?, ?, ?, ?, ?, IF(? = ?, CURRENT_DATE, NULL),
                             IF(? IS NOT NULL AND ? = ?, DATE_ADD(CURRENT_DATE, INTERVAL ? DAY), NULL))
                 ');
                 $stmtAssinatura->execute([
@@ -97,6 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'criar_e
                     $company_id,
                     (int) $plano['id'],
                     $statusAssinatura,
+                    $plano['valor_mensal'],
                     $statusAssinatura,
                     'ativa',
                     $plano['duracao_dias'],
@@ -347,6 +348,17 @@ $empresas = $pdo->query('
     ORDER BY c.criado_em DESC
 ')->fetchAll();
 
+$busca = trim(is_string($_GET['busca'] ?? null) ? $_GET['busca'] : '');
+$filtroStatus = is_string($_GET['status'] ?? null) ? $_GET['status'] : '';
+if (!in_array($filtroStatus, ['', 'ativa', 'atrasada', 'suspensa', 'cancelada'], true)) {
+    $filtroStatus = '';
+}
+$empresasFiltradas = array_values(array_filter($empresas, static function (array $empresa) use ($busca, $filtroStatus): bool {
+    $texto = implode(' ', [$empresa['codigo'], $empresa['nome_fantasia'], $empresa['razao_social'] ?? '', $empresa['email_contato'] ?? '']);
+    return ($busca === '' || (function_exists('mb_stripos') ? mb_stripos($texto, $busca, 0, 'UTF-8') : stripos($texto, $busca)) !== false)
+        && ($filtroStatus === '' || $empresa['status_mensalidade'] === $filtroStatus);
+}));
+
 function badgeStatus(string $status): string
 {
     $cores = [
@@ -508,14 +520,20 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
   <section class="master-company-list overflow-hidden rounded-xl border border-slate-300 bg-white">
     <div class="flex flex-col gap-3 border-b border-slate-300 bg-slate-100/70 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
       <div>
-        <h2 class="text-sm font-semibold text-slate-900">Empresas cadastradas (<?= count($empresas) ?>)</h2>
+        <h2 class="text-sm font-semibold text-slate-900">Empresas cadastradas (<?= count($empresasFiltradas) ?> de <?= count($empresas) ?>)</h2>
         <p class="mt-1 text-xs text-slate-700">Plano e acesso refletem o vínculo atual da assinatura; a alteração do plano é feita na área de assinaturas.</p>
       </div>
       <a href="/master/assinaturas.php" class="text-sm font-semibold text-indigo-900 underline decoration-indigo-400 underline-offset-4 hover:text-indigo-700">Atribuir ou trocar plano</a>
     </div>
 
-    <?php if (empty($empresas)): ?>
-      <p class="text-sm text-slate-400 px-6 py-8 text-center">Nenhuma empresa cadastrada ainda.</p>
+    <form method="get" class="grid gap-3 border-b p-4 sm:grid-cols-[1fr_auto_auto_auto] sm:items-end">
+      <label class="text-sm">Pesquisar empresa<input type="search" name="busca" value="<?= htmlspecialchars($busca, ENT_QUOTES, 'UTF-8') ?>" placeholder="Nome, código ou e-mail" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+      <label class="text-sm">Status da mensalidade<select name="status" class="mt-1 w-full rounded-lg border px-3 py-2"><option value="">Todos</option><?php foreach (['ativa', 'atrasada', 'suspensa', 'cancelada'] as $st): ?><option value="<?= $st ?>" <?= $filtroStatus === $st ? 'selected' : '' ?>><?= ucfirst($st) ?></option><?php endforeach; ?></select></label>
+      <button class="rounded-lg bg-indigo-800 px-4 py-2 text-sm font-semibold text-white">Filtrar</button>
+      <a class="rounded-lg border px-4 py-2 text-center text-sm" href="/master/empresas.php">Limpar</a>
+    </form>
+    <?php if (empty($empresasFiltradas)): ?>
+      <p class="text-sm text-slate-600 px-6 py-8 text-center"><?= $empresas ? 'Nenhuma empresa encontrada para os filtros.' : 'Nenhuma empresa cadastrada ainda.' ?></p>
     <?php else: ?>
       <div class="overflow-x-auto">
         <table class="w-full text-sm">
@@ -524,7 +542,7 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
               <th class="py-3 px-6 font-medium">Código</th>
               <th class="py-3 px-6 font-medium">Empresa</th>
               <th class="py-3 px-6 font-medium">Plano</th>
-              <th class="py-3 px-6 font-medium">Valor</th>
+              <th class="py-3 px-6 font-medium">Valor mensal equivalente</th>
               <th class="py-3 px-6 font-medium">Vencimento</th>
               <th class="py-3 px-6 font-medium">Status</th>
               <th class="py-3 px-6 font-medium">Proprietários</th>
@@ -532,7 +550,7 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
             </tr>
           </thead>
           <tbody>
-            <?php foreach ($empresas as $emp): ?>
+            <?php foreach ($empresasFiltradas as $emp): ?>
               <tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50/60 transition">
                 <td class="py-3 px-6 font-mono text-slate-600"><?= htmlspecialchars($emp['codigo'], ENT_QUOTES, 'UTF-8') ?></td>
                 <td class="py-3 px-6 font-medium text-slate-900">
@@ -575,7 +593,7 @@ $masterPageSubtitle = 'Cadastre e gerencie empresas e mensalidades.';
                 </td>
                 <td class="py-3 px-6 text-slate-700"><?= (int) $emp['total_owners'] ?></td>
                 <td class="min-w-60 py-3 px-6">
-                  <form method="POST" class="flex flex-wrap items-center gap-2">
+                  <form method="POST" class="relative flex flex-wrap items-center gap-2" onsubmit="return confirm('Alterar o status e o acesso desta empresa?')">
                     <input type="hidden" name="acao" value="atualizar_status">
                     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="company_id" value="<?= (int) $emp['id'] ?>">
