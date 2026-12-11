@@ -55,6 +55,7 @@ CREATE TABLE `agendamentos` (
   `data_hora_inicio` datetime NOT NULL,
   `data_hora_fim` datetime NOT NULL,
   `status` enum('agendado','concluido','cancelado','no_show') NOT NULL DEFAULT 'agendado',
+  `tipo_agendamento` enum('agendamento','encaixe') NOT NULL DEFAULT 'agendamento',
   `observacoes` text DEFAULT NULL,
   `criado_por_tipo` enum('owner','profissional') NOT NULL DEFAULT 'owner',
   `criado_por_id` int(11) NOT NULL,

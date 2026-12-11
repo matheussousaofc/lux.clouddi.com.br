@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/theme.php';
 require_once __DIR__ . '/../includes/comanda_pagamentos.php';
+require_once __DIR__ . '/../includes/agenda_horarios.php';
 
 iniciarSessao();
 date_default_timezone_set('America/Sao_Paulo');
@@ -106,23 +107,24 @@ function dentroHorarioEmpresa(PDO $pdo, int $companyId, DateTimeImmutable $inici
     $stmt = $pdo->prepare('
         SELECT hora_inicio, hora_fim
         FROM business_hours
-        WHERE company_id = ? AND professional_id IS NULL
-          AND (dia_semana = 0 OR dia_semana = ?)
+        WHERE company_id = ? AND professional_id IS NULL AND dia_semana = ?
     ');
     $stmt->execute([$companyId, $diaSemana]);
     $horarios = $stmt->fetchAll();
     if (!$horarios) {
-        return true;
+        $stmt = $pdo->prepare('
+            SELECT hora_inicio, hora_fim
+            FROM business_hours
+            WHERE company_id = ? AND professional_id IS NULL AND dia_semana = 0
+        ');
+        $stmt->execute([$companyId]);
+        $horarios = $stmt->fetchAll();
     }
 
     $horaInicio = $inicio->format('H:i:s');
     $horaFim = $fim->format('H:i:s');
-    foreach ($horarios as $horario) {
-        if ($horaInicio >= $horario['hora_inicio'] && $horaFim <= $horario['hora_fim']) {
-            return true;
-        }
-    }
-    return false;
+    return $inicio->format('Y-m-d') === $fim->format('Y-m-d')
+        && dentroDosHorariosFuncionamento($horaInicio, $horaFim, $horarios);
 }
 
 function gravarServicosAgendamento(
@@ -139,7 +141,7 @@ function gravarServicosAgendamento(
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ');
     $minutosPassados = 0;
-    $duracaoOriginal = array_sum(array_map(static fn (array $servico): int => (int) $servico['duracao_min'], $servicos));
+    $duracaoOriginal = duracaoTotalServicos($servicos);
     $duracaoManual = $fimAgendamento !== null
         ? (int) (($fimAgendamento->getTimestamp() - $inicio->getTimestamp()) / 60)
         : $duracaoOriginal;
@@ -291,7 +293,7 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'listar') {
 
 if (isset($_GET['acao']) && $_GET['acao'] === 'opcoes') {
     $servicos = $pdo->prepare('
-        SELECT id, nome, duracao_min, preco, status
+        SELECT id, nome, descricao, duracao_min, preco, status
         FROM servicos
         WHERE company_id = ?
         ORDER BY nome
@@ -374,15 +376,37 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'horarios') {
 if (isset($_GET['acao']) && $_GET['acao'] === 'horarios_disponiveis') {
     $data = trim((string) ($_GET['data'] ?? ''));
     $profissionalId = (int) ($_GET['profissional_id'] ?? 0);
-    $duracao = (int) ($_GET['duracao'] ?? 0);
+    $servicosPostados = $_GET['servico_ids'] ?? [];
     $ignorarId = (int) ($_GET['ignorar_id'] ?? 0);
 
-    if (!dataIsoValida($data) || $profissionalId < 1 || $duracao < 1) {
-        responderJson(['ok' => false, 'erro' => 'Informe uma data, profissional e duração válidos.'], 400);
+    if (!is_array($servicosPostados) || count($servicosPostados) < 1 || count($servicosPostados) > 20) {
+        responderJson(['ok' => false, 'erro' => 'Selecione de um a 20 serviços para consultar horários.'], 400);
+    }
+    $servicoIds = [];
+    foreach ($servicosPostados as $servicoPostado) {
+        $servicoId = is_scalar($servicoPostado) ? filter_var((string) $servicoPostado, FILTER_VALIDATE_INT) : false;
+        if ($servicoId === false || $servicoId < 1) {
+            responderJson(['ok' => false, 'erro' => 'A seleção de serviços é inválida.'], 400);
+        }
+        $servicoIds[] = (int) $servicoId;
+    }
+    $servicoIds = array_values(array_unique($servicoIds));
+    if (!dataIsoValida($data) || $profissionalId < 1) {
+        responderJson(['ok' => false, 'erro' => 'Informe uma data, profissional e serviços válidos.'], 400);
     }
 
+    $placeholdersServicos = implode(',', array_fill(0, count($servicoIds), '?'));
+    $stmtDuracao = $pdo->prepare("SELECT id, duracao_min FROM servicos WHERE company_id = ? AND id IN ($placeholdersServicos)");
+    $stmtDuracao->execute(array_merge([$companyId], $servicoIds));
+    $servicosParaDisponibilidade = $stmtDuracao->fetchAll();
+    if (count($servicosParaDisponibilidade) !== count($servicoIds)
+        || array_filter($servicosParaDisponibilidade, static fn (array $servico): bool => (int) $servico['duracao_min'] < 1)) {
+        responderJson(['ok' => false, 'erro' => 'Um ou mais serviços não estão disponíveis para o agendamento.'], 400);
+    }
+    $duracao = duracaoTotalServicos($servicosParaDisponibilidade);
+
     $stmtProfissional = $pdo->prepare('
-        SELECT id, intervalo_agendamento_min
+        SELECT id
         FROM profissionais
         WHERE id = ? AND company_id = ? AND status = "ativo"
     ');
@@ -392,37 +416,36 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'horarios_disponiveis') {
         responderJson(['ok' => false, 'erro' => 'Profissional inválido ou inativo.'], 404);
     }
 
-    $intervalo = max(5, (int) ($profissional['intervalo_agendamento_min'] ?: 30));
-    $config = $pdo->prepare('SELECT intervalo_agendamento_min FROM company_settings WHERE company_id = ?');
+    $config = $pdo->prepare('
+        SELECT intervalo_agendamento_min, antecedencia_minima_min
+        FROM company_settings
+        WHERE company_id = ?
+    ');
     $config->execute([$companyId]);
-    $intervaloEmpresa = (int) ($config->fetchColumn() ?: 30);
-    if ($intervaloEmpresa > 0) {
-        $intervalo = (int) $profissional['intervalo_agendamento_min'] > 0
-            ? $intervalo
-            : max(5, $intervaloEmpresa);
-    }
+    $regrasAgendamento = $config->fetch() ?: [];
+    $intervalo = (int) ($regrasAgendamento['intervalo_agendamento_min'] ?? 30);
     if (!in_array($intervalo, [5, 10, 15, 20, 30, 60], true)) {
-        $intervalo = max(5, $intervalo);
+        $intervalo = 30;
     }
+    $antecedenciaMinima = max(0, (int) ($regrasAgendamento['antecedencia_minima_min'] ?? 0));
 
     $diaSemana = (int) (new DateTimeImmutable($data))->format('w') + 1;
     $stmtHoras = $pdo->prepare('
-        SELECT hora_inicio, hora_fim, professional_id
+        SELECT dia_semana, hora_inicio, hora_fim, professional_id
         FROM business_hours
         WHERE company_id = ?
           AND (dia_semana = 0 OR dia_semana = ?)
-          AND (professional_id IS NULL OR professional_id = ?)
-        ORDER BY professional_id IS NULL, id
+          AND professional_id IS NULL
+        ORDER BY id
     ');
-    $stmtHoras->execute([$companyId, $diaSemana, $profissionalId]);
+    $stmtHoras->execute([$companyId, $diaSemana]);
     $periodos = $stmtHoras->fetchAll();
+    $especificos = array_values(array_filter($periodos, static fn (array $periodo): bool => (int) $periodo['dia_semana'] === $diaSemana));
+    $periodos = $especificos ?: array_values(array_filter($periodos, static fn (array $periodo): bool => (int) $periodo['dia_semana'] === 0));
 
     if (!$periodos) {
         responderJson(['ok' => true, 'horarios' => [], 'intervalo' => $intervalo]);
     }
-
-    $especificos = array_values(array_filter($periodos, static fn (array $periodo): bool => $periodo['professional_id'] !== null));
-    $periodos = $especificos ?: array_values(array_filter($periodos, static fn (array $periodo): bool => $periodo['professional_id'] === null));
 
     $inicioDia = $data . ' 00:00:00';
     $fimDia = (new DateTimeImmutable($data))->modify('+1 day')->format('Y-m-d 00:00:00');
@@ -446,35 +469,19 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'horarios_disponiveis') {
 
     $indisponiveis = array_merge($ocupados, $bloqueios);
     $agora = new DateTimeImmutable('now', new DateTimeZone('America/Sao_Paulo'));
-    $livres = [];
-
-    foreach ($periodos as $periodo) {
-        $inicio = new DateTimeImmutable($data . ' ' . substr((string) $periodo['hora_inicio'], 0, 5));
-        $fim = new DateTimeImmutable($data . ' ' . substr((string) $periodo['hora_fim'], 0, 5));
-        for ($slotInicio = $inicio; $slotInicio < $fim; $slotInicio = $slotInicio->modify('+'.$intervalo.' minutes')) {
-            $slotFim = $slotInicio->modify('+'.$duracao.' minutes');
-            if ($slotFim > $fim) break;
-            if ($slotInicio <= $agora) continue;
-
-            $inicioBanco = $slotInicio->format('Y-m-d H:i:s');
-            $fimBanco = $slotFim->format('Y-m-d H:i:s');
-            $sobrepoe = false;
-            foreach ($indisponiveis as $indisponivel) {
-                if ($inicioBanco < (string) $indisponivel['data_hora_fim']
-                    && $fimBanco > (string) $indisponivel['data_hora_inicio']) {
-                    $sobrepoe = true;
-                    break;
-                }
-            }
-            if (!$sobrepoe) {
-                $livres[$slotInicio->format('H:i')] = $slotInicio->format('H:i');
-            }
-        }
-    }
+    $livres = gerarHorariosInicioDisponiveis(
+        $data,
+        $duracao,
+        $intervalo,
+        $periodos,
+        $indisponiveis,
+        $agora,
+        $antecedenciaMinima
+    );
 
     responderJson([
         'ok' => true,
-        'horarios' => array_values($livres),
+        'horarios' => $livres,
         'intervalo' => $intervalo,
     ]);
 }
@@ -933,6 +940,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
     $whatsapp = trim((string) ($_POST['cliente_whatsapp'] ?? ''));
     $nascimento = trim((string) ($_POST['cliente_nascimento'] ?? ''));
     $observacoes = trim((string) ($_POST['observacoes'] ?? ''));
+    $tipoAgendamento = trim((string) ($_POST['tipo_agendamento'] ?? 'agendamento'));
     $frequencia = (string) ($_POST['recorrencia'] ?? 'nenhuma');
     $repetirAte = trim((string) ($_POST['repetir_ate'] ?? ''));
     $encaixeForcado = isset($_POST['encaixe_forcado']) && $_POST['encaixe_forcado'] === '1';
@@ -949,6 +957,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
 
     if (
         $id < 0 || !$servicoIds || $profissionalId < 1
+        || !in_array($tipoAgendamento, ['agendamento', 'encaixe'], true)
         || $clienteIdSelecionado === false || $clienteIdSelecionado < 0
         || !dataIsoValida($data)
         || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaInicio)
@@ -1124,13 +1133,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
                 UPDATE agendamentos SET
                     servico_id = ?, profissional_id = ?, cliente_id = ?,
                     data_hora_inicio = ?, data_hora_fim = ?,
-                    observacoes = ?,
+                    observacoes = ?, tipo_agendamento = ?,
                     encaixe_forcado = ?,
                     atualizado_por_tipo = ?, atualizado_por_id = ?, atualizado_por_nome = ?, atualizado_em = NOW()
                 WHERE id = ? AND company_id = ?
             ');
             $stmt->execute([
-                $servicoId, $profissionalId, $clienteId, $inicioBanco, $fimBanco, $observacoes !== '' ? $observacoes : null, (int) $encaixeForcado,
+                $servicoId, $profissionalId, $clienteId, $inicioBanco, $fimBanco, $observacoes !== '' ? $observacoes : null, $tipoAgendamento, (int) $encaixeForcado,
                 $tipoUsuario, $usuarioId, $usuarioNome, $id, $companyId,
             ]);
             $stmt = $pdo->prepare('DELETE FROM agendamento_servicos WHERE agendamento_id = ?');
@@ -1160,8 +1169,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
             $stmt = $pdo->prepare('
                 INSERT INTO agendamentos
                     (codigo, company_id, profissional_id, servico_id, cliente_id, data_hora_inicio, data_hora_fim,
-                     observacoes, status, criado_por_tipo, criado_por_id, criado_por_nome, recurrence_id, encaixe_forcado)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, "agendado", ?, ?, ?, ?, ?)
+                     observacoes, status, tipo_agendamento, criado_por_tipo, criado_por_id, criado_por_nome, recurrence_id, encaixe_forcado)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, "agendado", ?, ?, ?, ?, ?, ?)
             ');
             $criados = 0;
             $codigosAgendamento = [];
@@ -1190,7 +1199,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'salvar'
                 $stmt->execute([
                     $codigoAgendamento,
                     $companyId, $profissionalId, $servicoId, $clienteId,
-                    $inicioItemBanco, $fimItemBanco, $observacoes !== '' ? $observacoes : null, $tipoUsuario, $usuarioId,
+                    $inicioItemBanco, $fimItemBanco, $observacoes !== '' ? $observacoes : null, $tipoAgendamento, $tipoUsuario, $usuarioId,
                     $usuarioNome, $recurrenceId, (int) $encaixeForcado,
                 ]);
                 $codigosAgendamento[] = $codigoAgendamento;
@@ -1450,7 +1459,7 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
     <div class="flex items-center justify-between"><h2 class="font-semibold">Bloquear horário</h2><button type="button" onclick="fecharBloqueio()" class="text-gray-500" aria-label="Fechar">×</button></div>
     <label class="block text-sm">Profissional<select id="bloqueioProfissional" name="profissional_id" class="mt-1 w-full rounded-lg border px-3 py-2"></select></label>
     <label class="block text-sm">Data<input id="bloqueioData" name="data" type="date" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
-    <div class="grid grid-cols-2 gap-3"><label class="text-sm">Início<input name="hora_inicio" type="time" required class="mt-1 w-full rounded-lg border px-3 py-2"></label><label class="text-sm">Fim<input name="hora_fim" type="time" required class="mt-1 w-full rounded-lg border px-3 py-2"></label></div>
+    <div class="grid grid-cols-2 gap-3"><label class="text-sm">Início<input name="hora_inicio" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" inputmode="text" class="mt-1 w-full rounded-lg border px-3 py-2"></label><label class="text-sm">Fim<input name="hora_fim" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" inputmode="text" class="mt-1 w-full rounded-lg border px-3 py-2"></label></div>
     <label class="block text-sm">Motivo (opcional)<input name="motivo" maxlength="255" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
     <p id="erroBloqueio" class="hidden text-sm text-red-600"></p>
     <div class="flex justify-end gap-2"><button type="button" onclick="fecharBloqueio()" class="rounded-lg border px-4 py-2 text-sm">Cancelar</button><button class="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white">Bloquear</button></div>
@@ -1470,11 +1479,19 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
         <label for="campoTipoAgendamento">Tipo de Agendamento: *</label>
         <select id="campoTipoAgendamento">
           <option value="agendamento">Agendamento</option>
+          <option value="encaixe">Encaixe</option>
         </select>
       </div>
       <div class="agenda-field">
-        <label for="listaServicos">Selecionar serviço: *</label>
-        <select id="listaServicos" aria-label="Selecionar serviço"></select>
+        <span id="listaServicosLabel" class="agenda-field-label">Serviços: *</span>
+        <div id="seletorServicos" class="agenda-service-select">
+          <button type="button" id="abrirSeletorServicos" class="agenda-service-select__trigger" aria-expanded="false" aria-controls="listaServicos" aria-labelledby="listaServicosLabel rotuloServicosSelecionados">
+            <span id="rotuloServicosSelecionados">Selecione os serviços</span>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 6 4.5 4 4.5-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"/></svg>
+          </button>
+          <div id="listaServicos" class="agenda-service-list hidden" role="group" aria-labelledby="listaServicosLabel" aria-describedby="listaServicosAjuda"></div>
+        </div>
+        <small id="listaServicosAjuda">Selecione um ou mais serviços. A duração e o valor são somados.</small>
       </div>
       <div class="agenda-field">
         <label for="campoProfissional">Profissional: *</label>
@@ -1494,14 +1511,15 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
 
       <div class="agenda-time-grid">
         <div class="agenda-field">
-          <label for="campoHoraInicio">Hora de início: *</label>
-          <input type="time" id="campoHoraInicio" value="08:00" step="60" lang="pt-BR">
+            <label for="campoHoraInicio">Hora de início: *</label>
+            <input type="text" id="campoHoraInicio" value="08:00" inputmode="text" autocomplete="off" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" aria-describedby="horarioFormatoAjuda">
         </div>
         <div class="agenda-field">
           <label for="campoHoraFim">Hora de término: *</label>
-          <input type="time" id="campoHoraFim" step="60" lang="pt-BR">
+            <input type="text" id="campoHoraFim" inputmode="text" autocomplete="off" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" aria-describedby="horarioFormatoAjuda">
         </div>
       </div>
+      <p id="horarioFormatoAjuda" class="text-xs text-slate-500">Formato de 24 horas: HH:MM (ex.: 09:30).</p>
 
       <div class="agenda-field">
         <label for="campoDuracao">Duração (min)</label>
@@ -1643,9 +1661,6 @@ let buscaClientesTimeout = null;
 let buscaClientesSequencia = 0;
 let clientesEncontrados = [];
 let horarioFinalManual = false;
-let servicoSelecionadoId = 0;
-let servicoIdsOriginais = [];
-let servicoFoiAlterado = false;
 let pagamentoRegistradoAgendamento = 0;
 
 const partesHojeBrasil = new Intl.DateTimeFormat('pt-BR', {
@@ -1857,34 +1872,90 @@ async function executarBuscaClientes(termo, sequencia) {
 }
 
 function servicosMarcados() {
-  if (!servicoFoiAlterado && servicoIdsOriginais.length) {
-    return servicoIdsOriginais;
-  }
-  return servicoSelecionadoId > 0 ? [servicoSelecionadoId] : [];
+  return Array.from(document.querySelectorAll('#listaServicos input[data-servico-id]:checked'))
+    .map(campo => Number(campo.value))
+    .filter(id => Number.isSafeInteger(id) && id > 0);
 }
 
 function renderizarListaServicos(selecionados = []) {
   const selecionadosValidos = selecionados.map(Number).filter(Boolean);
   const lista = document.getElementById('listaServicos');
-  lista.innerHTML = '<option value="">Selecione um serviço</option>' + servicosDisponiveis.map(servico => {
+  const botao = document.getElementById('abrirSeletorServicos');
+  const rotulo = document.getElementById('rotuloServicosSelecionados');
+  lista.classList.add('hidden');
+  botao.setAttribute('aria-expanded', 'false');
+  botao.disabled = servicosDisponiveis.length === 0;
+  if (!servicosDisponiveis.length) {
+    rotulo.textContent = 'Nenhum serviço disponível';
+    lista.innerHTML = '<p class="agenda-service-empty">Nenhum serviço disponível.</p>';
+    return;
+  }
+  lista.innerHTML = '<p class="agenda-service-heading">Todos os serviços</p>' + servicosDisponiveis.map(servico => {
     const id = Number(servico.id);
     const inativo = servico.status !== 'ativo';
     const permiteInativo = inativo && selecionadosValidos.includes(id);
-    return `<option value="${id}" ${inativo && !permiteInativo ? 'disabled' : ''}>${escaparHtml(servico.nome)} — ${Number(servico.duracao_min)} min · R$ ${Number(servico.preco).toFixed(2).replace('.', ',')}${inativo ? ' (inativo)' : ''}</option>`;
+    const descricao = String(servico.descricao ?? '').trim();
+    return `<label class="agenda-service-option${inativo && !permiteInativo ? ' is-disabled' : ''}">
+      <input type="checkbox" data-servico-id value="${id}" ${selecionadosValidos.includes(id) ? 'checked' : ''} ${inativo && !permiteInativo ? 'disabled' : ''}>
+      <span class="agenda-service-option__content">
+        <span class="agenda-service-option__details">
+          <span class="agenda-service-option__name">${escaparHtml(servico.nome)}${inativo ? ' (inativo)' : ''}</span>
+          <span class="agenda-service-option__description">${descricao ? escaparHtml(descricao) : 'Sem descrição cadastrada.'}</span>
+        </span>
+        <span class="agenda-service-option__price">R$ ${Number(servico.preco).toFixed(2).replace('.', ',')}</span>
+      </span>
+    </label>`;
   }).join('');
-  servicoSelecionadoId = selecionadosValidos.length ? selecionadosValidos[0] : 0;
-  lista.value = servicoSelecionadoId ? String(servicoSelecionadoId) : '';
   lista.onchange = () => {
-    servicoFoiAlterado = true;
-    servicoSelecionadoId = Number(lista.value) || 0;
+    const escolhidos = servicosDisponiveis.filter(servico => servicosMarcados().includes(Number(servico.id)));
+    rotulo.textContent = escolhidos.length === 0
+      ? 'Selecione os serviços'
+      : (escolhidos.length === 1 ? escolhidos[0].nome : `${escolhidos.length} serviços selecionados`);
     recalcularDuracaoEValor();
   };
+  const escolhidos = servicosDisponiveis.filter(servico => selecionadosValidos.includes(Number(servico.id)));
+  rotulo.textContent = escolhidos.length === 0
+    ? 'Selecione os serviços'
+    : (escolhidos.length === 1 ? escolhidos[0].nome : `${escolhidos.length} serviços selecionados`);
+}
+
+function fecharSeletorServicos(devolverFoco = false) {
+  const botao = document.getElementById('abrirSeletorServicos');
+  document.getElementById('listaServicos').classList.add('hidden');
+  botao.setAttribute('aria-expanded', 'false');
+  if (devolverFoco) botao.focus();
+}
+
+function duracaoEntreHorarios(inicio, fim) {
+  const padraoHorario = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
+  const inicioValido = inicio.match(padraoHorario);
+  const fimValido = fim.match(padraoHorario);
+  if (!inicioValido || !fimValido) return null;
+
+  const inicioMinutos = Number(inicioValido[1]) * 60 + Number(inicioValido[2]);
+  const fimMinutos = Number(fimValido[1]) * 60 + Number(fimValido[2]);
+  const duracao = fimMinutos - inicioMinutos;
+  return duracao > 0 ? duracao : null;
+}
+
+function calcularDuracaoServicosSelecionados() {
+  const ids = new Set(servicosMarcados());
+  return servicosDisponiveis
+    .filter(servico => ids.has(Number(servico.id)))
+    .reduce((soma, servico) => soma + Number(servico.duracao_min), 0);
 }
 
 function recalcularDuracaoEValor(forcarRecalculoFim = true) {
   const ids = new Set(servicosMarcados());
   const escolhidos = servicosDisponiveis.filter(servico => ids.has(Number(servico.id)));
-  const duracao = escolhidos.reduce((soma, servico) => soma + Number(servico.duracao_min), 0);
+  const duracaoServicos = calcularDuracaoServicosSelecionados();
+  const duracaoHorario = !forcarRecalculoFim && horarioFinalManual
+    ? duracaoEntreHorarios(
+      document.getElementById('campoHoraInicio').value,
+      document.getElementById('campoHoraFim').value
+    )
+    : null;
+  const duracao = duracaoHorario ?? duracaoServicos;
   const valor = escolhidos.reduce((soma, servico) => soma + Number(servico.preco), 0);
   document.getElementById('campoDuracao').value = duracao || '';
   document.getElementById('campoValor').value = escolhidos.length ? valor.toFixed(2) : '';
@@ -1919,11 +1990,11 @@ async function carregarHorariosDisponiveis() {
   const painel = document.getElementById('painelHorariosDisponiveis');
   const data = document.getElementById('campoData').value;
   const profissionalId = document.getElementById('campoProfissional').value;
-  const duracao = document.getElementById('campoDuracao').value;
+  const servicoIds = servicosMarcados();
   painel.classList.remove('hidden');
   document.getElementById('escolherHorario').textContent = 'Atualizar horários disponíveis';
 
-  if (!data || !profissionalId || !duracao) {
+  if (!data || !profissionalId || !servicoIds.length) {
     painel.innerHTML = '<p class="agenda-slot-empty">Selecione data, profissional e pelo menos um serviço.</p>';
     return;
   }
@@ -1935,8 +2006,8 @@ async function carregarHorariosDisponiveis() {
       acao: 'horarios_disponiveis',
       data,
       profissional_id: profissionalId,
-      duracao,
     });
+    servicoIds.forEach(id => params.append('servico_ids[]', String(id)));
     if (agendamentoEmEdicaoId) params.set('ignorar_id', String(agendamentoEmEdicaoId));
     const resposta = await fetch(`${BASE}?${params}`);
     const json = await resposta.json();
@@ -1955,6 +2026,7 @@ async function carregarHorariosDisponiveis() {
       botao.addEventListener('click', () => {
         horarioFinalManual = false;
         document.getElementById('campoHoraInicio').value = botao.dataset.horaLivre;
+        document.getElementById('campoDuracao').value = calcularDuracaoServicosSelecionados() || '';
         recalcularHoraFim(true);
         painel.classList.add('hidden');
         document.getElementById('escolherHorario').textContent = 'Mostrar horários disponíveis';
@@ -1984,36 +2056,66 @@ function recalcularHoraFim(forcarRecalculoFim = true) {
   if (!inicio || !duracao) return;
   const [h, m] = inicio.split(':').map(Number);
   const totalMin = h * 60 + m + duracao;
-  const hFim = String(Math.floor(totalMin / 60) % 24).padStart(2, '0');
+  const hFim = String(Math.floor(totalMin / 60)).padStart(2, '0');
   const mFim = String(totalMin % 60).padStart(2, '0');
   document.getElementById('campoHoraFim').value = `${hFim}:${mFim}`;
 }
 
 document.getElementById('campoHoraInicio').addEventListener('change', () => {
   horarioFinalManual = false;
+  document.getElementById('campoDuracao').value = calcularDuracaoServicosSelecionados() || '';
   recalcularHoraFim(true);
+});
+const seletorServicos = document.getElementById('seletorServicos');
+const abrirSeletorServicos = document.getElementById('abrirSeletorServicos');
+abrirSeletorServicos.addEventListener('click', () => {
+  const lista = document.getElementById('listaServicos');
+  const abrir = lista.classList.contains('hidden');
+  lista.classList.toggle('hidden', !abrir);
+  abrirSeletorServicos.setAttribute('aria-expanded', String(abrir));
+  if (abrir) lista.querySelector('input:not(:disabled)')?.focus();
+});
+document.addEventListener('pointerdown', event => {
+  if (!seletorServicos.contains(event.target)) fecharSeletorServicos();
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && abrirSeletorServicos.getAttribute('aria-expanded') === 'true') {
+    fecharSeletorServicos(true);
+  }
 });
 function validarHorarioInicioFim() {
   const inicio = document.getElementById('campoHoraInicio').value;
   const fim = document.getElementById('campoHoraFim').value;
   if (!inicio || !fim) return true;
-  const padraoHorario = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
-  if (!padraoHorario.test(inicio) || !padraoHorario.test(fim)) {
+  const duracao = duracaoEntreHorarios(inicio, fim);
+  if (duracao === null) {
     document.getElementById('modalErro').textContent = 'Informe os horários no formato de 24 horas (HH:MM).';
+    if (/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(inicio) && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(fim)) {
+      document.getElementById('modalErro').textContent = 'O horário de término deve ser posterior ao horário de início.';
+    }
     document.getElementById('modalErro').classList.remove('hidden');
+    horarioFinalManual = false;
     return false;
   }
-  horarioFinalManual = inicio < fim;
-  if (!horarioFinalManual) {
-    document.getElementById('modalErro').textContent = 'O horário de término deve ser posterior ao horário de início.';
-    document.getElementById('modalErro').classList.remove('hidden');
-  } else {
-    document.getElementById('modalErro').classList.add('hidden');
+  horarioFinalManual = true;
+  document.getElementById('modalErro').classList.add('hidden');
+  return true;
+}
+function atualizarDuracaoDoHorario() {
+  const inicio = document.getElementById('campoHoraInicio').value;
+  const fim = document.getElementById('campoHoraFim').value;
+  if (!inicio || !fim) {
+    horarioFinalManual = false;
+    document.getElementById('campoDuracao').value = '';
+    return;
   }
-  return horarioFinalManual;
+  validarHorarioInicioFim();
+  const duracao = duracaoEntreHorarios(inicio, fim);
+  document.getElementById('campoDuracao').value = duracao ?? '';
 }
 document.getElementById('campoHoraInicio').addEventListener('input', validarHorarioInicioFim);
-document.getElementById('campoHoraFim').addEventListener('change', validarHorarioInicioFim);
+document.getElementById('campoHoraFim').addEventListener('input', atualizarDuracaoDoHorario);
+document.getElementById('campoHoraFim').addEventListener('change', atualizarDuracaoDoHorario);
 document.getElementById('campoData').addEventListener('change', () => {
   if (!document.getElementById('painelHorariosDisponiveis').classList.contains('hidden')) carregarHorariosDisponiveis();
 });
@@ -2046,8 +2148,6 @@ function abrirModalNovo(horaSugerida, profissionalIdSugerido) {
   resetarBuscaClientes();
   agendamentoEmEdicaoId = 0;
   horarioFinalManual = false;
-  servicoIdsOriginais = [];
-  servicoFoiAlterado = false;
   document.getElementById('modalTitulo').textContent = 'Criar Agendamento';
   document.getElementById('botaoAgendar').textContent = 'Agendar';
   pagamentoRegistradoAgendamento = 0;
@@ -2056,6 +2156,7 @@ function abrirModalNovo(horaSugerida, profissionalIdSugerido) {
   document.getElementById('campoRepetirAte').value = '';
   document.getElementById('repetirAteCampo').classList.add('hidden');
   document.getElementById('campoObservacoes').value = '';
+  document.getElementById('campoTipoAgendamento').value = 'agendamento';
   document.getElementById('areaPagamentoAgendamento').classList.add('hidden');
   document.getElementById('campoFormaPagamento').value = '';
   document.getElementById('campoValorRecebido').value = '';
@@ -2120,9 +2221,8 @@ async function abrirModalEdicao(id) {
   document.getElementById('recorrenciaCampos').classList.add('hidden');
   const campoEncaixe = document.getElementById('campoEncaixeForcado');
   if (campoEncaixe) campoEncaixe.checked = Number(ag.encaixe_forcado) === 1;
-  servicoIdsOriginais = (ag.servico_ids || [ag.servico_id]).map(Number);
-  servicoFoiAlterado = false;
-  renderizarListaServicos(servicoIdsOriginais);
+  document.getElementById('campoTipoAgendamento').value = ag.tipo_agendamento || (Number(ag.encaixe_forcado) === 1 ? 'encaixe' : 'agendamento');
+  renderizarListaServicos((ag.servico_ids || [ag.servico_id]).map(Number));
   document.getElementById('campoProfissional').value = ag.profissional_id;
   document.getElementById('campoData').value = ag.data_atendimento;
   document.getElementById('campoHoraInicio').value = ag.hora_inicio;
@@ -2391,6 +2491,7 @@ async function confirmarSalvar() {
   const body = new URLSearchParams({
     acao: 'salvar',
     id: agendamentoEmEdicaoId,
+    tipo_agendamento: document.getElementById('campoTipoAgendamento').value,
     profissional_id: document.getElementById('campoProfissional').value,
     cliente_id: document.getElementById('campoClienteId').value,
     data_atendimento: document.getElementById('campoData').value,
@@ -2570,17 +2671,34 @@ function nomeStatusAgendamento(agendamento) {
   return 'Agendado';
 }
 
+function linkWhatsAppAgendamento(agendamento, compacto = false) {
+  const numero = String(agendamento.cliente_whatsapp || '').replace(/\D/g, '');
+  const telefone = numero.length === 10 || numero.length === 11 ? `55${numero}` : numero;
+  if (!telefone) return '';
+
+  const data = formatarDataBR(String(agendamento.data_atendimento || ''));
+  const mensagem = `Olá, ${agendamento.cliente_nome}! Passando para confirmar seu agendamento de ${agendamento.servico_nome} para ${data} às ${agendamento.hora_inicio}.`;
+  const label = `Abrir WhatsApp para confirmar o agendamento ${agendamento.codigo} com ${agendamento.cliente_nome}`;
+  const classe = compacto ? ' agenda-month-whatsapp' : ' agenda-appointment__whatsapp';
+  return `<a class="${classe.trim()}" href="https://wa.me/${telefone}?text=${encodeURIComponent(mensagem)}" target="_blank" rel="noopener noreferrer" aria-label="${escaparHtml(label)}" title="Confirmar pelo WhatsApp">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11.7a8.6 8.6 0 0 1-12.7 7.5L3 20.5l1.3-4.6A8.6 8.6 0 1 1 20.5 11.7Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.2 7.8c.2-.4.4-.4.7-.4h.5c.2 0 .4.1.5.4l.7 1.7c.1.2 0 .4-.1.6l-.5.6c-.2.2-.2.4 0 .6.5.8 1.1 1.4 1.9 1.9.2.1.4.1.6-.1l.7-.8c.2-.2.4-.2.6-.1l1.6.8c.3.1.4.3.3.6-.1.5-.3 1-.7 1.3-.4.4-1 .6-1.6.5-1.2-.2-2.7-1-4-2.3-1.2-1.2-2.1-2.8-2.2-3.9-.1-.6.2-1.1.6-1.4Z" fill="currentColor"/></svg>
+  </a>`;
+}
+
 function cartaoAgendamento(agendamento, compacto) {
   const cor = colorProfissional(agendamento.profissional_id);
   const resumo = compacto
-    ? `${agendamento.hora_inicio} · ${agendamento.cliente_nome} · ${agendamento.codigo}`
-    : `${agendamento.hora_inicio} ${agendamento.cliente_nome} · ${agendamento.servico_nome} · ${agendamento.codigo}`;
-  const encaixe = Number(agendamento.encaixe_forcado) === 1;
+    ? `${agendamento.hora_inicio} · ${agendamento.cliente_nome}`
+    : `${agendamento.hora_inicio} ${agendamento.cliente_nome} · ${agendamento.servico_nome}`;
+  const encaixe = agendamento.tipo_agendamento === 'encaixe' || Number(agendamento.encaixe_forcado) === 1;
   const status = nomeStatusAgendamento(agendamento);
-  return `<button type="button" onclick="abrirModalEdicao(${Number(agendamento.id)})" aria-label="${escaparHtml(`Agendamento ${agendamento.codigo}, ${agendamento.hora_inicio}–${agendamento.hora_fim}, ${agendamento.cliente_nome}, ${agendamento.servico_nome}, ${status}${encaixe ? ', encaixe' : ''}`)}" title="${escaparHtml(`Agendamento ${agendamento.codigo} · ${agendamento.hora_inicio}–${agendamento.hora_fim} · ${agendamento.cliente_nome} · ${agendamento.servico_nome} · ${agendamento.profissional_nome} · ${status}${encaixe ? ' · Encaixe' : ''}`)}" class="agenda-appointment ${classeStatusAgendamento(agendamento)}${encaixe ? ' is-encaixe' : ''}" style="--agenda-professional-color:${cor}">
-    <span class="agenda-appointment__heading"><span class="agenda-appointment__title">${escaparHtml(resumo)}</span>${encaixe ? '<span class="agenda-appointment__encaixe">Encaixe</span>' : ''}</span>
-    ${compacto ? '' : `<span class="block truncate">${escaparHtml(agendamento.profissional_nome)}</span><span class="block truncate">${escaparHtml(agendamento.servico_nome)}</span>`}
-  </button>`;
+  return `<div class="agenda-appointment-wrap" style="--agenda-professional-color:${cor}">
+    <button type="button" onclick="abrirModalEdicao(${Number(agendamento.id)})" aria-label="${escaparHtml(`Agendamento ${agendamento.codigo}, ${agendamento.hora_inicio}–${agendamento.hora_fim}, ${agendamento.cliente_nome}, ${agendamento.servico_nome}, ${status}${encaixe ? ', encaixe' : ''}`)}" title="${escaparHtml(`Agendamento ${agendamento.codigo} · ${agendamento.hora_inicio}–${agendamento.hora_fim} · ${agendamento.cliente_nome} · ${agendamento.servico_nome} · ${agendamento.profissional_nome} · ${status}${encaixe ? ' · Encaixe' : ''}`)}" class="agenda-appointment ${classeStatusAgendamento(agendamento)}${encaixe ? ' is-encaixe' : ''}">
+      <span class="agenda-appointment__heading"><span class="agenda-appointment__title">${escaparHtml(resumo)}</span><span class="agenda-appointment__meta"><span class="agenda-appointment__code">${escaparHtml(agendamento.codigo)}</span>${encaixe ? '<span class="agenda-appointment__encaixe">Encaixe</span>' : ''}</span></span>
+      ${compacto ? '' : `<span class="block truncate">${escaparHtml(agendamento.profissional_nome)}</span><span class="block truncate">${escaparHtml(agendamento.servico_nome)}</span>`}
+    </button>
+    ${linkWhatsAppAgendamento(agendamento)}
+  </div>`;
 }
 
 function renderizarDia() {
@@ -2648,7 +2766,7 @@ function renderizarDia() {
   container.innerHTML = `<div class="agenda-day-scroll overflow-auto"><div class="min-w-max">${cabecalho}${corpo}</div></div>`;
   container.querySelectorAll('[data-calendar-prof]').forEach(coluna => {
     coluna.addEventListener('click', event => {
-      if (event.target.closest('button') || event.target.closest('.calendar-blocked') || event.target.closest('.agenda-day-professional-name')) return;
+      if (event.target.closest('button, a') || event.target.closest('.calendar-blocked') || event.target.closest('.agenda-day-professional-name')) return;
       const rect = coluna.getBoundingClientRect();
       const alturaCabecalho = coluna.querySelector('.agenda-day-professional-name').offsetHeight;
       const minutoNoDia = horaInicial * 60 + Math.max(0, event.clientY - rect.top - alturaCabecalho) * 60 / pixelsPorHora;
@@ -2698,15 +2816,23 @@ function renderizarMes() {
     const eventosDia = eventos.filter(a => a.data_atendimento === iso);
     const bloqueiosDia = bloqueiosAtuais.filter(b => b.data_hora_inicio.slice(0, 10) === iso);
     const itensDia = [
-      ...eventosDia.map(a => `<span class="agenda-month-event ${classeStatusAgendamento(a)}${Number(a.encaixe_forcado) === 1 ? ' is-encaixe' : ''}" style="--agenda-professional-color:${colorProfissional(a.profissional_id)}" title="${escaparHtml(`${a.cliente_nome} · ${nomeStatusAgendamento(a)}`)}">${escaparHtml(a.hora_inicio)} ${escaparHtml(a.cliente_nome)}</span>`),
+      ...eventosDia.map(a => {
+        const encaixe = a.tipo_agendamento === 'encaixe' || Number(a.encaixe_forcado) === 1;
+        const title = `${a.hora_inicio} · ${a.cliente_nome} · ${a.servico_nome} · ${a.codigo} · ${nomeStatusAgendamento(a)}${encaixe ? ' · Encaixe' : ''}`;
+        return `<div class="agenda-month-event-row">
+          <span class="agenda-month-event ${classeStatusAgendamento(a)}${encaixe ? ' is-encaixe' : ''}" style="--agenda-professional-color:${colorProfissional(a.profissional_id)}" title="${escaparHtml(title)}">${encaixe ? '<strong class="agenda-month-encaixe">ENCAIXE</strong> · ' : ''}${escaparHtml(a.hora_inicio)} ${escaparHtml(a.cliente_nome)} · ${escaparHtml(a.codigo)}</span>
+          ${linkWhatsAppAgendamento(a, true)}
+        </div>`;
+      }),
       ...bloqueiosDia.map(b => `<span class="agenda-month-event agenda-month-blocked" title="${escaparHtml(b.motivo || 'Horário bloqueado')}">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))} Bloqueado</span>`),
     ];
-    html += `<button type="button" data-mini-date="${iso}" class="agenda-month-day min-h-28 overflow-hidden border-b border-r p-2 text-left align-top hover:bg-purple-50/50"><span class="agenda-month-day-label"><span class="agenda-month-day-number ${iso === document.getElementById('filtroData').value ? 'text-purple-700' : 'text-gray-700'}">${dia}</span><span class="agenda-month-day-name">${nomeDia}</span></span>${itensDia.slice(0, 3).join('')}${itensDia.length > 3 ? `<span class="text-[10px] text-gray-500">+${itensDia.length - 3} mais</span>` : ''}</button>`;
+    html += `<div data-mini-date="${iso}" class="agenda-month-day min-h-28 overflow-hidden border-b border-r p-2 text-left align-top"><button type="button" class="agenda-month-day-label w-full text-left" aria-label="Abrir agenda de ${nomeDia}, ${dia}"><span class="agenda-month-day-number ${iso === document.getElementById('filtroData').value ? 'text-purple-700' : 'text-gray-700'}">${dia}</span><span class="agenda-month-day-name">${nomeDia}</span></button>${itensDia.slice(0, 3).join('')}${itensDia.length > 3 ? `<span class="text-[10px] text-gray-500">+${itensDia.length - 3} mais</span>` : ''}</div>`;
   }
   html += '</div>';
   document.getElementById('gradeHorarios').innerHTML = `<div class="overflow-x-auto">${html}</div>`;
-  document.getElementById('gradeHorarios').querySelectorAll('[data-mini-date]').forEach(botao => botao.addEventListener('click', () => {
-    document.getElementById('filtroData').value = botao.dataset.miniDate;
+  document.getElementById('gradeHorarios').querySelectorAll('[data-mini-date]').forEach(celula => celula.addEventListener('click', event => {
+    if (event.target.closest('a.agenda-month-whatsapp')) return;
+    document.getElementById('filtroData').value = celula.dataset.miniDate;
     modoAgenda = 'day';
     atualizarBotoesModo();
     carregarAgenda();

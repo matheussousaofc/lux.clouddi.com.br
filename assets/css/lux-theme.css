@@ -1959,7 +1959,8 @@ body.app-theme.app-master > .flex-1 > header {
 }
 
 .agenda-field label,
-.agenda-field > label {
+.agenda-field > label,
+.agenda-field .agenda-field-label {
   color: #475569;
   font-size: 0.72rem;
   font-weight: 600;
@@ -1999,17 +2000,132 @@ body.app-theme.app-master > .flex-1 > header {
   line-height: 1.35;
 }
 
+.agenda-service-select { position: relative; }
+
+.agenda-field #campoTipoAgendamento,
+.agenda-field #campoProfissional,
+.agenda-field .agenda-service-select__trigger {
+  box-sizing: border-box;
+  min-height: 2.35rem;
+  border: 1px solid #aebdcb;
+  border-radius: 0.35rem;
+  background-color: #ffffff;
+  padding: 0.45rem 0.55rem;
+  color: #334155;
+  font: inherit;
+  font-size: 0.78rem;
+}
+
+body.app-theme .agenda-field button.agenda-service-select__trigger {
+  border-radius: 0.35rem;
+}
+
+.agenda-field #campoTipoAgendamento,
+.agenda-field #campoProfissional {
+  appearance: none;
+  padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 6 4.5 4 4.5-4' fill='none' stroke='%23334155' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-position: right 0.55rem center;
+  background-repeat: no-repeat;
+  background-size: 0.85rem;
+}
+
+.agenda-service-select__trigger {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.agenda-field #campoTipoAgendamento:focus,
+.agenda-field #campoProfissional:focus,
+.agenda-field .agenda-service-select__trigger:focus {
+  border-color: #4c83d7;
+  box-shadow: 0 0 0 2px rgba(76, 131, 215, 0.12);
+  outline: none;
+}
+
+.agenda-service-select__trigger:disabled {
+  background: #f9fafb;
+  color: var(--lux-muted);
+  cursor: not-allowed;
+}
+
+.agenda-service-select__trigger > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agenda-service-select__trigger svg { width: 0.85rem; height: 0.85rem; flex: 0 0 auto; transition: transform 120ms ease; }
+.agenda-service-select__trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
+
 .agenda-service-list {
-  max-height: 6.5rem;
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 0.15rem);
+  left: 0;
+  width: 100%;
+  max-height: 12rem;
   overflow-y: auto;
   border: 1px solid #aebdcb;
   border-radius: 0.35rem;
   background: #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
 }
 
+.agenda-service-list.hidden { display: none; }
 .agenda-service-list label {
   border-radius: 0;
 }
+
+.agenda-service-heading {
+  margin: 0;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--lux-line);
+  color: var(--lux-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.agenda-service-list .agenda-service-option {
+  display: flex;
+  min-height: 2.35rem;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid var(--lux-line);
+  color: #334155;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  cursor: pointer;
+}
+
+.agenda-service-list .agenda-service-option:last-child { border-bottom: 0; }
+.agenda-service-list .agenda-service-option:hover,
+.agenda-service-list .agenda-service-option:focus-within { background: var(--lux-primary-soft); }
+.agenda-service-list .agenda-service-option input[type="checkbox"] {
+  box-sizing: border-box;
+  width: 1rem;
+  min-width: 1rem;
+  height: 1rem;
+  min-height: 1rem;
+  flex: 0 0 1rem;
+  margin: 0.12rem 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--lux-primary);
+}
+.agenda-service-option__content { display: flex; flex: 1 1 auto; min-width: 0; align-items: flex-start; justify-content: space-between; gap: 0.65rem; }
+.agenda-service-option__details { display: grid; flex: 1 1 auto; min-width: 0; gap: 0.12rem; }
+.agenda-service-option__name { color: var(--lux-ink); font-weight: 600; overflow-wrap: anywhere; }
+.agenda-service-option__description { color: var(--lux-muted); font-size: 0.72rem; line-height: 1.4; overflow-wrap: anywhere; }
+.agenda-service-option__price { flex: 0 0 auto; color: var(--lux-ink); font-size: 0.74rem; font-weight: 600; white-space: nowrap; }
+.agenda-service-list .agenda-service-option.is-disabled { color: #94a3b8; cursor: not-allowed; }
+.agenda-service-option.is-disabled .agenda-service-option__name,
+.agenda-service-option.is-disabled .agenda-service-option__description,
+.agenda-service-option.is-disabled .agenda-service-option__price { color: #94a3b8; }
+.agenda-service-empty { margin: 0; padding: 0.7rem; color: #64748b; font-size: 0.75rem; }
 
 .agenda-time-grid,
 .agenda-recurrence-grid {
@@ -2027,7 +2143,8 @@ body.app-theme.app-master > .flex-1 > header {
   align-self: start;
 }
 
-.agenda-time-grid input[type="time"] {
+.agenda-time-grid input[type="time"],
+.agenda-time-grid input[type="text"] {
   width: 100%;
   min-width: 0;
   height: 2.35rem;
@@ -2248,13 +2365,19 @@ body.app-theme.app-master > .flex-1 > header {
 
 .agenda-slot-line--hour { border-top-style: solid; border-top-color: #cbd5e1; }
 
+.agenda-appointment-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
 .agenda-appointment {
   display: block;
   width: 100%;
   height: 100%;
   min-height: 2.15rem;
   overflow: hidden;
-  padding: 0.34rem 0.45rem;
+  padding: 0.34rem 2.1rem 0.34rem 0.45rem;
   border: 0;
   border-left: 3px solid var(--agenda-professional-color, #64748b);
   border-radius: 0.45rem;
@@ -2274,7 +2397,7 @@ body.app-theme.app-master > .flex-1 > header {
 
 .agenda-appointment__heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 0.25rem;
 }
@@ -2287,6 +2410,39 @@ body.app-theme.app-master > .flex-1 > header {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.agenda-appointment__meta {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.agenda-appointment__code {
+  font-size: 0.61rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.agenda-appointment__whatsapp {
+  position: absolute;
+  z-index: 3;
+  top: 0.1rem;
+  right: 0.1rem;
+  display: grid;
+  width: 1.8rem;
+  height: 1.8rem;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 0.3rem;
+  background: #ffffff;
+  color: #15803d;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.18);
+}
+
+.agenda-appointment__whatsapp:hover,
+.agenda-appointment__whatsapp:focus-visible { background: #dcfce7; color: #166534; }
+.agenda-appointment__whatsapp svg { display: block; width: 0.9rem; height: 0.9rem; }
 
 .agenda-appointment__encaixe {
   flex: 0 0 auto;
@@ -2304,22 +2460,52 @@ body.app-theme.app-master > .flex-1 > header {
 .agenda-appointment--absent .agenda-appointment__encaixe { border-color: #fef3c7; }
 
 .agenda-month-day-label { display: block; }
+.agenda-month-day-label:hover { color: var(--lux-primary); }
+.agenda-month-day:hover { background: #f9fafb; }
 .agenda-month-day-number { display: block; margin-bottom: 0.25rem; font-size: 0.75rem; font-weight: 500; }
 .agenda-month-day-name { display: none; }
 
+.agenda-month-event-row {
+  position: relative;
+  min-width: 0;
+  min-height: 1.5rem;
+  margin-bottom: 0.25rem;
+}
+
 .agenda-month-event {
   display: block;
-  margin-bottom: 0.25rem;
+  width: 100%;
   overflow: hidden;
-  padding: 0.18rem 0.3rem;
+  padding: 0.18rem 1.85rem 0.18rem 0.3rem;
   border-left: 2px solid var(--agenda-professional-color, #64748b);
   border-radius: 0.25rem;
   color: #ffffff;
   font-size: 0.62rem;
+  font-family: inherit;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
 }
 
+.agenda-month-whatsapp {
+  position: absolute;
+  top: 50%;
+  right: 0.12rem;
+  display: grid;
+  width: 1.5rem;
+  height: 1.5rem;
+  transform: translateY(-50%);
+  place-items: center;
+  border-radius: 0.2rem;
+  background: #ffffff;
+  color: #15803d;
+}
+
+.agenda-month-whatsapp:hover,
+.agenda-month-whatsapp:focus-visible { background: #dcfce7; color: #166534; }
+.agenda-month-whatsapp svg { display: block; width: 0.78rem; height: 0.78rem; }
+.agenda-month-encaixe { font-size: 0.52rem; font-weight: 750; }
 .agenda-month-event.agenda-appointment--absent { color: #422006; }
 .agenda-month-event.is-encaixe { outline: 1px solid #bfdbfe; outline-offset: -1px; }
 .agenda-month-blocked {
