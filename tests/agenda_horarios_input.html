@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<title>Teste dos horários da agenda</title>
+<input id="inicio" data-horario-24 maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]">
+<input id="fim" data-horario-24 maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]">
+<pre id="resultado">Executando...</pre>
+<script src="../assets/js/agenda-horarios-input.js"></script>
+<script>
+function conferir(condicao, mensagem) {
+  if (!condicao) throw new Error(mensagem);
+}
+
+function digitar(campo, texto) {
+  for (const caractere of texto) {
+    const evento = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: caractere });
+    if (!campo.dispatchEvent(evento)) continue;
+    if (campo.value.length - (campo.selectionEnd - campo.selectionStart) >= campo.maxLength) continue;
+    campo.setRangeText(caractere, campo.selectionStart, campo.selectionEnd, 'end');
+    campo.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: caractere }));
+  }
+}
+
+function limpar(campo) {
+  campo.value = '';
+  campo.setSelectionRange(0, 0);
+  campo.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+}
+
+function apagar(campo) {
+  const evento = new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'deleteContentBackward' });
+  if (!campo.dispatchEvent(evento) || campo.selectionStart === 0) return;
+  campo.setRangeText('', campo.selectionStart - 1, campo.selectionStart, 'end');
+  campo.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' }));
+}
+
+try {
+  const inicio = document.getElementById('inicio');
+  const fim = document.getElementById('fim');
+  inicio.focus();
+  digitar(inicio, '9:5');
+  conferir(inicio.value === '09:05', 'Hora e minuto com um dígito devem receber zero.');
+  digitar(inicio, '0');
+  conferir(inicio.value === '09:50', 'Deve ser possível digitar o segundo dígito dos minutos.');
+  limpar(inicio);
+  digitar(inicio, '1230');
+  conferir(inicio.value === '12:30', 'Dígitos devem formar HH:MM automaticamente.');
+  inicio.setSelectionRange(0, 2);
+  digitar(inicio, '09');
+  conferir(inicio.value === '09:30', 'A edição das horas deve preservar os minutos.');
+  inicio.setSelectionRange(0, 2);
+  digitar(inicio, '12');
+  conferir(inicio.value === '12:30', 'A edição das horas deve aceitar dois dígitos.');
+  inicio.setSelectionRange(5, 5);
+  for (let i = 0; i < 4; i++) apagar(inicio);
+  conferir(inicio.value === '', 'Deve ser possível apagar o horário completo com Backspace.');
+  fim.focus();
+  digitar(fim, '2360');
+  conferir(fim.value === '23:60' && !fim.checkValidity(), 'Minutos inválidos devem continuar inválidos.');
+  limpar(fim);
+  digitar(fim, '2400');
+  conferir(fim.value === '24:00' && !fim.checkValidity(), 'Horas inválidas devem continuar inválidas.');
+  limpar(fim);
+  digitar(fim, '2359');
+  conferir(fim.value === '23:59' && fim.checkValidity(), 'Horários válidos devem ser aceitos.');
+  fim.value = '9:5';
+  fim.setSelectionRange(3, 3);
+  fim.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' }));
+  conferir(fim.value === '09:05', 'A colagem deve normalizar o horário.');
+  fim.value = '09:3';
+  fim.dispatchEvent(new Event('change', { bubbles: true }));
+  conferir(fim.value === '09:03', 'O horário parcial deve ser normalizado após a edição.');
+  document.getElementById('resultado').textContent = 'OK: formatação e validação dos horários.';
+} catch (erro) {
+  document.getElementById('resultado').textContent = `FALHA: ${erro.message}`;
+  throw erro;
+}
+</script>
+</html>

@@ -1550,7 +1550,7 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
     <label class="block text-sm">Profissional<select id="bloqueioProfissional" name="profissional_id" class="mt-1 w-full rounded-lg border px-3 py-2"></select></label>
     <label class="block text-sm">Data<input id="bloqueioData" name="data" type="date" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
     <label id="campoBloqueioDataFim" class="hidden text-sm">Data de término<input id="bloqueioDataFim" type="date" name="data_fim" disabled class="mt-1 w-full rounded-lg border px-3 py-2"></label>
-    <div class="grid grid-cols-2 gap-3"><label class="text-sm">Início<input name="hora_inicio" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" inputmode="text" class="mt-1 w-full rounded-lg border px-3 py-2"></label><label class="text-sm">Fim<input name="hora_fim" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" inputmode="text" class="mt-1 w-full rounded-lg border px-3 py-2"></label></div>
+    <div class="grid grid-cols-2 gap-3"><label class="text-sm">Início<input name="hora_inicio" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" inputmode="numeric" data-horario-24 class="mt-1 w-full rounded-lg border px-3 py-2"></label><label class="text-sm">Fim<input name="hora_fim" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" inputmode="numeric" data-horario-24 class="mt-1 w-full rounded-lg border px-3 py-2"></label></div>
     <label class="block text-sm">Motivo (opcional)<input name="motivo" maxlength="255" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
     <p id="erroBloqueio" class="hidden text-sm text-red-600" role="alert"></p>
     <div class="flex flex-wrap justify-end gap-2">
@@ -1607,11 +1607,11 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
       <div class="agenda-time-grid">
         <div class="agenda-field">
             <label for="campoHoraInicio">Hora de início: *</label>
-            <input type="text" id="campoHoraInicio" value="08:00" inputmode="text" autocomplete="off" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" aria-describedby="horarioFormatoAjuda">
+            <input type="text" id="campoHoraInicio" value="08:00" inputmode="numeric" data-horario-24 autocomplete="off" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" aria-describedby="horarioFormatoAjuda">
         </div>
         <div class="agenda-field">
           <label for="campoHoraFim">Hora de término: *</label>
-            <input type="text" id="campoHoraFim" inputmode="text" autocomplete="off" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" aria-describedby="horarioFormatoAjuda">
+            <input type="text" id="campoHoraFim" inputmode="numeric" data-horario-24 autocomplete="off" maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" aria-describedby="horarioFormatoAjuda">
         </div>
       </div>
       <p id="horarioFormatoAjuda" class="text-xs text-slate-500">Formato de 24 horas: HH:MM (ex.: 09:30).</p>
@@ -1736,6 +1736,7 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
   </div>
 </div>
 
+<script src="<?= htmlspecialchars(urlRecursoVersionado('/assets/js/agenda-horarios-input.js'), ENT_QUOTES, 'UTF-8') ?>"></script>
 <script>
 const BASE = window.location.pathname;
 let servicosDisponiveis = [];
@@ -2153,7 +2154,7 @@ function recalcularHoraFim(forcarRecalculoFim = true) {
   if (horarioFinalManual && !forcarRecalculoFim) return;
   const inicio = document.getElementById('campoHoraInicio').value;
   const duracao = parseInt(document.getElementById('campoDuracao').value || '0', 10);
-  if (!inicio || !duracao) return;
+  if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(inicio) || !duracao) return;
   const [h, m] = inicio.split(':').map(Number);
   const totalMin = h * 60 + m + duracao;
   const hFim = String(Math.floor(totalMin / 60)).padStart(2, '0');

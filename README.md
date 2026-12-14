@@ -56,6 +56,8 @@ Ao concluir um agendamento, o recebimento é lançado na comanda vinculada ou em
 
 A agenda aceita um ou mais serviços por atendimento; duração e valor são somados para sugerir horários. As opções e a gravação respeitam o expediente empresarial configurado, recusando horários fora dele ou que ultrapassem o fechamento. Horários de início e término usam HH:MM em 24 horas.
 
+Para verificar a formatação dos horários durante a digitação, abra `tests/agenda_horarios_input.html` em um navegador.
+
 A lista “Horários bloqueados” permite consultar os bloqueios do período, editá-los ou excluí-los mediante confirmação. Profissionais sem permissão para gerenciar a agenda geral podem alterar apenas seus próprios bloqueios.
 
 A integração de bloqueios pode ser verificada com `php tests/agenda_bloqueios.php` em um servidor local com banco descartável, definindo `AGENDA_TESTE_DESCARTAVEL=1`, `AGENDA_TESTE_URL`, `AGENDA_TESTE_EMAIL`, `AGENDA_TESTE_SENHA` e `AGENDA_TESTE_PROFISSIONAL` (ID de um profissional ativo). O teste cria e exclui um bloqueio; nunca o execute com dados reais.
