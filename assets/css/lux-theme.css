@@ -2630,6 +2630,17 @@ body.app-theme .agenda-field button.agenda-service-select__trigger {
 .agenda-settings-error[hidden] { display: none; }
 .agenda-settings-save { justify-self: end; min-width: 6rem; }
 
+.agenda-block-list-modal { max-height: calc(100dvh - 2rem); }
+.agenda-block-list { display: grid; gap: 0.6rem; overflow-y: auto; color: var(--lux-muted); font-size: 0.82rem; }
+.agenda-block-list-item { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-width: 0; padding: 0.7rem; border: 1px solid var(--lux-line); border-radius: 0.6rem; }
+.agenda-block-list-item > div { display: grid; min-width: 0; gap: 0.2rem; overflow-wrap: anywhere; }
+.agenda-block-list-item strong { color: var(--lux-ink); }
+.agenda-block-list-item > button, .agenda-block-list-item > span { flex-shrink: 0; }
+.agenda-block-edit { cursor: pointer; text-align: left; }
+.agenda-week-day .calendar-blocked { display: block; width: 100%; }
+.agenda-block-edit:focus-visible { outline: 3px solid rgba(var(--lux-primary-rgb), 0.55); outline-offset: -3px; }
+.agenda-block-list button:disabled, #formBloqueio button:disabled { cursor: wait; opacity: 0.6; }
+
 .agenda-page-header :focus-visible,
 .agenda-calendar-card :focus-visible,
 .agenda-legend-panel :focus-visible,

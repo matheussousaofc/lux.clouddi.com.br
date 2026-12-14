@@ -114,10 +114,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>">
 <title>Cadastrar empresa - UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="/assets/css/lux-theme.css">
+<link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body class="app-theme app-auth bg-gray-50 min-h-screen flex items-center justify-center">
 <div class="bg-white shadow rounded-xl p-8 w-full max-w-lg">

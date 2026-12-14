@@ -37,7 +37,7 @@ function financeiroH(?string $value): string
 ?>
 <!DOCTYPE html>
 <html lang="pt-BR">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/assets/img/favicon.png"><title>Financeiro · Master</title><script src="https://cdn.tailwindcss.com"></script><link rel="stylesheet" href="/assets/css/lux-theme.css"></head>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>"><title>Financeiro · Master</title><script src="https://cdn.tailwindcss.com"></script><link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>"></head>
 <body class="app-theme app-master min-h-screen bg-slate-50 text-slate-800">
 <?php require __DIR__ . '/../includes/master_navigation.php'; ?>
 <main class="app-master-dashboard mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8">

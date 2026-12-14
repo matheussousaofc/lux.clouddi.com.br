@@ -64,10 +64,10 @@ function hAssinatura(?string $valor): string
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>">
 <title><?= $tipo === 'owner' ? 'Meu Plano' : 'Acesso da assinatura' ?> · UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="/assets/css/lux-theme.css">
+<link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>">
 <style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <?php if ($tipo === 'owner'): ?>
@@ -220,7 +220,7 @@ document.querySelectorAll('[data-plano-form]').forEach(form => {
 <body class="app-theme app-auth flex min-h-screen items-center justify-center bg-slate-50 p-4 text-slate-800">
 <main class="w-full max-w-lg rounded-2xl border bg-white p-6 shadow-sm sm:p-8">
   <div class="mb-2">
-    <img class="auth-brand__logo" src="/assets/img/logo.png" alt="UPLY">
+    <img class="auth-brand__logo" src="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/logo.png'), ENT_QUOTES, 'UTF-8') ?>" alt="UPLY">
     <p class="mt-2 text-sm font-semibold text-sky-800"><?= hAssinatura($empresa['nome_fantasia']) ?></p>
   </div>
   <h1 class="mt-2 text-xl font-bold"><?= $ativa ? 'Assinatura ativa' : 'Acesso indisponível' ?></h1>

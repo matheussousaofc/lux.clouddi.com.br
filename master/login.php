@@ -29,16 +29,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>">
 <title>Login Master - UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="/assets/css/lux-theme.css">
+<link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body class="app-theme app-master app-auth bg-gray-100 min-h-screen flex items-center justify-center">
   <form method="POST" class="bg-white p-8 rounded-xl shadow-md w-full max-w-sm">
     <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(tokenCsrf(), ENT_QUOTES, 'UTF-8') ?>">
     <a class="auth-brand" href="/" aria-label="UPLY — página inicial">
-      <img class="auth-brand__logo" src="/assets/img/logo.png" alt="UPLY">
+      <img class="auth-brand__logo" src="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/logo.png'), ENT_QUOTES, 'UTF-8') ?>" alt="UPLY">
     </a>
     <h1 class="text-xl font-bold mb-6 text-gray-800">Acesso Master</h1>
 

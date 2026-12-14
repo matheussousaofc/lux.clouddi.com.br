@@ -207,10 +207,10 @@ $diasSemana = [1 => 'Domingo', 2 => 'Segunda-feira', 3 => 'Terça-feira', 4 => '
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>">
 <title>Configurações</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="/assets/css/lux-theme.css">
+<link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>">
 <style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-owner min-h-screen bg-gray-50 text-gray-800">

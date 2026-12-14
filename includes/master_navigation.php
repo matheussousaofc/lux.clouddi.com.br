@@ -40,7 +40,7 @@ $masterIcons = [
   <div class="app-shell-header__top">
     <div class="app-shell-header__brand-row">
       <a class="app-shell-brand" href="/master/dashboard.php" aria-label="UPLY — painel Master">
-        <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="UPLY">
+        <img class="app-shell-brand__logo" src="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/logo.png'), ENT_QUOTES, 'UTF-8') ?>" alt="UPLY">
       </a>
       <button class="app-shell-menu-toggle" type="button" aria-controls="appShellDrawer" aria-expanded="false" aria-label="Abrir menu">
         <svg class="app-shell-menu-toggle__open" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -57,7 +57,7 @@ $masterIcons = [
   </div>
   <div class="app-shell-drawer" id="appShellDrawer">
     <a class="app-shell-brand app-shell-drawer__brand" href="/master/dashboard.php" aria-label="UPLY — painel Master">
-      <img class="app-shell-brand__logo" src="/assets/img/logo.png" alt="UPLY">
+      <img class="app-shell-brand__logo" src="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/logo.png'), ENT_QUOTES, 'UTF-8') ?>" alt="UPLY">
     </a>
     <nav class="app-shell-nav" aria-label="Navegação Master">
     <?php foreach ($masterMenuGroups as $grupo): ?>
@@ -78,4 +78,4 @@ $masterIcons = [
   </div>
 </header>
 <button class="app-shell-backdrop" type="button" aria-label="Fechar menu de navegação" hidden></button>
-<script src="/assets/js/app-shell.js" defer></script>
+<script src="<?= htmlspecialchars(urlRecursoVersionado('/assets/js/app-shell.js'), ENT_QUOTES, 'UTF-8') ?>" defer></script>

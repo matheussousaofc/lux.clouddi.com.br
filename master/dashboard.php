@@ -57,7 +57,7 @@ $totalEmpresasParaBarra = max(1, $totalEmpresas);
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>">
 <title>Visão geral · UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <style>
@@ -65,7 +65,7 @@ $totalEmpresasParaBarra = max(1, $totalEmpresas);
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-thumb { background: #e5e7eb; border-radius: 3px; }
 </style>
-<link rel="stylesheet" href="/assets/css/lux-theme.css">
+<link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body class="app-theme app-master bg-slate-50 text-slate-800 min-h-screen">
 <?php require __DIR__ . '/../includes/master_navigation.php'; ?>

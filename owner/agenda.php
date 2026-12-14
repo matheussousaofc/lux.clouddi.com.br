@@ -486,52 +486,129 @@ if (isset($_GET['acao']) && $_GET['acao'] === 'horarios_disponiveis') {
     ]);
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'bloquear') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST'
+    && in_array($_POST['acao'] ?? '', ['bloquear', 'editar_bloqueio', 'excluir_bloqueio'], true)) {
     header('Content-Type: application/json; charset=utf-8');
     if (!validarTokenCsrf()) {
         responderJson(['ok' => false, 'erro' => 'Sessão expirada. Atualize a página e tente novamente.'], 403);
     }
 
-    $profissionalId = (int) ($_POST['profissional_id'] ?? 0);
-    $data = trim((string) ($_POST['data'] ?? ''));
-    $horaInicio = trim((string) ($_POST['hora_inicio'] ?? ''));
-    $horaFim = trim((string) ($_POST['hora_fim'] ?? ''));
-    $motivo = trim((string) ($_POST['motivo'] ?? ''));
-    if (!dataIsoValida($data)
-        || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaInicio)
-        || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaFim)
-        || $horaFim <= $horaInicio || strlen($motivo) > 255) {
-        responderJson(['ok' => false, 'erro' => 'Informe data, horários e motivo válidos.'], 400);
+    $acaoBloqueio = $_POST['acao'];
+    $idPostado = $_POST['id'] ?? null;
+    $idBloqueio = is_scalar($idPostado) ? filter_var((string) $idPostado, FILTER_VALIDATE_INT) : false;
+    if ($acaoBloqueio !== 'bloquear' && ($idBloqueio === false || $idBloqueio < 1)) {
+        responderJson(['ok' => false, 'erro' => 'Informe um bloqueio válido.'], 400);
     }
 
-    if ($tipoUsuario === 'profissional' && (!$podeGerenciarTudo && $profissionalId !== $meuProfissionalId)) {
-        responderJson(['ok' => false, 'erro' => 'Você não pode bloquear a agenda de outro profissional.'], 403);
-    }
-    if ($profissionalId > 0) {
-        $stmt = $pdo->prepare('SELECT id FROM profissionais WHERE id = ? AND company_id = ? AND status = "ativo"');
-        $stmt->execute([$profissionalId, $companyId]);
-        if (!$stmt->fetchColumn()) {
-            responderJson(['ok' => false, 'erro' => 'Profissional inválido.'], 400);
+    if ($acaoBloqueio !== 'excluir_bloqueio') {
+        $profissionalPostado = $_POST['profissional_id'] ?? null;
+        $profissionalId = is_scalar($profissionalPostado)
+            ? filter_var((string) $profissionalPostado, FILTER_VALIDATE_INT) : false;
+        $dataPostada = $_POST['data'] ?? '';
+        $dataFimPostada = $acaoBloqueio === 'editar_bloqueio' ? ($_POST['data_fim'] ?? $dataPostada) : $dataPostada;
+        $inicioPostado = $_POST['hora_inicio'] ?? '';
+        $fimPostado = $_POST['hora_fim'] ?? '';
+        $motivoPostado = $_POST['motivo'] ?? '';
+        if ($profissionalId === false || $profissionalId < 0
+            || !is_string($dataPostada) || !is_string($dataFimPostada) || !is_string($inicioPostado)
+            || !is_string($fimPostado) || !is_string($motivoPostado)) {
+            responderJson(['ok' => false, 'erro' => 'Informe profissional, data, horários e motivo válidos.'], 400);
+        }
+        $data = trim($dataPostada);
+        $dataFim = trim($dataFimPostada);
+        $horaInicio = trim($inicioPostado);
+        $horaFim = trim($fimPostado);
+        $motivo = trim($motivoPostado);
+        $tamanhoMotivo = preg_match_all('/./us', $motivo);
+        if (!dataIsoValida($data) || !dataIsoValida($dataFim)
+            || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaInicio)
+            || !preg_match('/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/', $horaFim)
+            || $dataFim < $data || ($dataFim === $data && $horaFim <= $horaInicio)
+            || $tamanhoMotivo === false || $tamanhoMotivo > 255) {
+            responderJson(['ok' => false, 'erro' => 'Informe data, horários e motivo válidos. O horário final deve ser posterior ao inicial.'], 400);
+        }
+        if (!$podeGerenciarTudo && $profissionalId !== $meuProfissionalId) {
+            responderJson(['ok' => false, 'erro' => 'Você não pode bloquear a agenda de outro profissional.'], 403);
         }
     }
 
-    $codigoBloqueio = proximoCodigoCadastro($pdo, 'agenda_bloqueios');
-    $stmt = $pdo->prepare('
-        INSERT INTO agenda_bloqueios
-            (codigo, company_id, profissional_id, data_hora_inicio, data_hora_fim, motivo, criado_por_tipo, criado_por_id)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    ');
-    $stmt->execute([
-        $codigoBloqueio,
-        $companyId,
-        $profissionalId ?: null,
-        $data . ' ' . $horaInicio . ':00',
-        $data . ' ' . $horaFim . ':00',
-        $motivo ?: null,
-        $tipoUsuario,
-        $usuarioId,
-    ]);
-    responderJson(['ok' => true, 'codigo' => $codigoBloqueio]);
+    try {
+        $pdo->beginTransaction();
+        $bloqueioAtual = null;
+        if ($acaoBloqueio !== 'bloquear') {
+            $stmt = $pdo->prepare('SELECT id, profissional_id FROM agenda_bloqueios WHERE id = ? AND company_id = ? FOR UPDATE');
+            $stmt->execute([$idBloqueio, $companyId]);
+            $bloqueioAtual = $stmt->fetch();
+            if (!$bloqueioAtual) {
+                $pdo->rollBack();
+                responderJson(['ok' => false, 'erro' => 'Horário bloqueado não encontrado.'], 404);
+            }
+            if (!$podeGerenciarTudo && (int) $bloqueioAtual['profissional_id'] !== $meuProfissionalId) {
+                $pdo->rollBack();
+                responderJson(['ok' => false, 'erro' => 'Você não tem permissão para alterar este bloqueio.'], 403);
+            }
+        }
+
+        if ($acaoBloqueio === 'excluir_bloqueio') {
+            $stmt = $pdo->prepare('DELETE FROM agenda_bloqueios WHERE id = ? AND company_id = ?');
+            $stmt->execute([$idBloqueio, $companyId]);
+            if ($stmt->rowCount() !== 1) {
+                throw new RuntimeException('O bloqueio não pôde ser excluído.');
+            }
+            $pdo->commit();
+            responderJson(['ok' => true, 'mensagem' => 'Horário bloqueado excluído.']);
+        }
+
+        if ($profissionalId > 0) {
+            $stmt = $pdo->prepare('SELECT status FROM profissionais WHERE id = ? AND company_id = ?');
+            $stmt->execute([$profissionalId, $companyId]);
+            $statusProfissional = $stmt->fetchColumn();
+            if ($statusProfissional === false
+                || ($statusProfissional !== 'ativo' && (int) ($bloqueioAtual['profissional_id'] ?? 0) !== $profissionalId)) {
+                $pdo->rollBack();
+                responderJson(['ok' => false, 'erro' => 'Profissional inválido ou inativo.'], 400);
+            }
+        }
+
+        $valores = [
+            $profissionalId ?: null,
+            $data . ' ' . $horaInicio . ':00',
+            $dataFim . ' ' . $horaFim . ':00',
+            $motivo !== '' ? $motivo : null,
+        ];
+        if ($acaoBloqueio === 'editar_bloqueio') {
+            $stmt = $pdo->prepare('
+                UPDATE agenda_bloqueios
+                SET profissional_id = ?, data_hora_inicio = ?, data_hora_fim = ?, motivo = ?
+                WHERE id = ? AND company_id = ?
+            ');
+            $stmt->execute(array_merge($valores, [$idBloqueio, $companyId]));
+            $mensagem = 'Horário bloqueado atualizado.';
+        } else {
+            $codigoBloqueio = proximoCodigoCadastro($pdo, 'agenda_bloqueios');
+            $stmt = $pdo->prepare('
+                INSERT INTO agenda_bloqueios
+                    (codigo, company_id, profissional_id, data_hora_inicio, data_hora_fim, motivo, criado_por_tipo, criado_por_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ');
+            $stmt->execute(array_merge([$codigoBloqueio, $companyId], $valores, [$tipoUsuario, $usuarioId]));
+            $mensagem = 'Horário bloqueado.';
+        }
+        $pdo->commit();
+        $respostaBloqueio = ['ok' => true, 'mensagem' => $mensagem];
+        if ($acaoBloqueio === 'bloquear') {
+            $respostaBloqueio['codigo'] = $codigoBloqueio;
+        }
+        responderJson($respostaBloqueio);
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('Erro ao gerenciar horário bloqueado: ' . $e->getMessage());
+        $mensagem = $e instanceof CadastroCodigoException
+            ? $e->getMessage() : 'Não foi possível salvar ou excluir o bloqueio. Tente novamente.';
+        responderJson(['ok' => false, 'erro' => $mensagem], 500);
+    }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['acao'] ?? '') === 'atualizar_status') {
@@ -1298,10 +1375,10 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>">
 <title>Agenda · UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="/assets/css/lux-theme.css">
+<link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>">
 <style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-owner bg-gray-50 min-h-screen">
@@ -1367,6 +1444,7 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 1 1 8 0v3" stroke="currentColor" stroke-width="1.7"/></svg>
             Bloquear horário
           </button>
+          <button id="listarBloqueios" type="button" class="agenda-secondary-link">Horários bloqueados</button>
           <?php if ($tipoUsuario === 'owner'): ?>
             <a href="/owner/servicos.php" class="agenda-secondary-link">Serviços</a>
             <a href="/owner/financeiro.php" class="agenda-secondary-link">Comandas</a>
@@ -1429,6 +1507,7 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
         </label>
       </div>
 
+      <p id="statusBloqueio" class="px-4 text-sm text-green-700" role="status" aria-live="polite"></p>
       <div id="gradeHorarios" class="app-agenda-grid">
         <p class="p-6 text-sm text-gray-400">Carregando agenda...</p>
       </div>
@@ -1454,15 +1533,31 @@ $appPageSubtitle = 'Organize atendimentos e acompanhe os horários da equipe.';
   </form>
 </div>
 
-<div id="modalBloqueio" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4">
-  <form id="formBloqueio" class="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-xl">
-    <div class="flex items-center justify-between"><h2 class="font-semibold">Bloquear horário</h2><button type="button" onclick="fecharBloqueio()" class="text-gray-500" aria-label="Fechar">×</button></div>
+<div id="modalListaBloqueios" class="agenda-modal-overlay hidden" aria-hidden="true">
+  <section class="agenda-settings-modal agenda-block-list-modal" role="dialog" aria-modal="true" aria-labelledby="tituloListaBloqueios">
+    <div class="agenda-modal-heading">
+      <h2 id="tituloListaBloqueios">Horários bloqueados</h2>
+      <button id="fecharListaBloqueios" type="button" class="agenda-modal-close" aria-label="Fechar lista de horários bloqueados">×</button>
+    </div>
+    <p class="agenda-settings-help">Bloqueios do período exibido na agenda.</p>
+    <div id="conteudoListaBloqueios" class="agenda-block-list" aria-live="polite"></div>
+  </section>
+</div>
+
+<div id="modalBloqueio" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4" aria-hidden="true">
+  <form id="formBloqueio" class="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-xl" role="dialog" aria-modal="true" aria-labelledby="tituloBloqueio">
+    <div class="flex items-center justify-between"><h2 id="tituloBloqueio" class="font-semibold">Bloquear horário</h2><button type="button" onclick="fecharBloqueio()" class="text-gray-500" aria-label="Fechar">×</button></div>
     <label class="block text-sm">Profissional<select id="bloqueioProfissional" name="profissional_id" class="mt-1 w-full rounded-lg border px-3 py-2"></select></label>
     <label class="block text-sm">Data<input id="bloqueioData" name="data" type="date" required class="mt-1 w-full rounded-lg border px-3 py-2"></label>
+    <label id="campoBloqueioDataFim" class="hidden text-sm">Data de término<input id="bloqueioDataFim" type="date" name="data_fim" disabled class="mt-1 w-full rounded-lg border px-3 py-2"></label>
     <div class="grid grid-cols-2 gap-3"><label class="text-sm">Início<input name="hora_inicio" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" inputmode="text" class="mt-1 w-full rounded-lg border px-3 py-2"></label><label class="text-sm">Fim<input name="hora_fim" type="text" required maxlength="5" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" placeholder="HH:MM" inputmode="text" class="mt-1 w-full rounded-lg border px-3 py-2"></label></div>
     <label class="block text-sm">Motivo (opcional)<input name="motivo" maxlength="255" class="mt-1 w-full rounded-lg border px-3 py-2"></label>
-    <p id="erroBloqueio" class="hidden text-sm text-red-600"></p>
-    <div class="flex justify-end gap-2"><button type="button" onclick="fecharBloqueio()" class="rounded-lg border px-4 py-2 text-sm">Cancelar</button><button class="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white">Bloquear</button></div>
+    <p id="erroBloqueio" class="hidden text-sm text-red-600" role="alert"></p>
+    <div class="flex flex-wrap justify-end gap-2">
+      <button id="excluirBloqueio" type="button" class="agenda-danger-button hidden">Excluir bloqueio</button>
+      <button type="button" onclick="fecharBloqueio()" class="rounded-lg border px-4 py-2 text-sm">Cancelar</button>
+      <button id="salvarBloqueio" class="rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white">Bloquear</button>
+    </div>
   </form>
 </div>
 
@@ -1647,6 +1742,11 @@ let servicosDisponiveis = [];
 let profissionaisDisponiveis = [];
 let agendamentosAtuais = [];
 let bloqueiosAtuais = [];
+let estadoBloqueios = 'carregando';
+let erroCarregarBloqueios = '';
+let sequenciaAgenda = 0;
+let bloqueioEmEdicaoId = 0;
+let salvandoBloqueio = false;
 let profissionaisSelecionados = new Set();
 let modoAgenda = 'day';
 let intervaloAgenda = 30;
@@ -2638,10 +2738,26 @@ function renderizarFiltrosProfissionais() {
   });
   document.getElementById('contadorProfissionais').textContent = `${profissionaisSelecionados.size}/${profissionaisDisponiveis.length}`;
 
+  preencherProfissionaisBloqueio();
+}
+
+function preencherProfissionaisBloqueio() {
   const bloqueioSelect = document.getElementById('bloqueioProfissional');
   const permitidos = profissionaisDisponiveis.filter(p => podeGerenciarTudo || Number(p.id) === Number(meuProfissionalId));
   bloqueioSelect.innerHTML = (podeGerenciarTudo ? '<option value="0">Todos os profissionais</option>' : '')
     + permitidos.map(p => `<option value="${Number(p.id)}">${escaparHtml(p.nome)}</option>`).join('');
+}
+
+function podeGerenciarBloqueio(bloqueio) {
+  return podeGerenciarTudo || (bloqueio.profissional_id !== null && Number(bloqueio.profissional_id) === Number(meuProfissionalId));
+}
+
+function botaoBloqueio(bloqueio, classes, texto, estilo = '') {
+  const titulo = escaparHtml(bloqueio.motivo || 'Horário bloqueado');
+  if (!podeGerenciarBloqueio(bloqueio)) {
+    return `<span title="${titulo}" class="${classes}"${estilo}>${texto}</span>`;
+  }
+  return `<button type="button" data-bloqueio-id="${Number(bloqueio.id)}" title="${titulo}" aria-label="${escaparHtml(`Editar bloqueio: ${bloqueio.motivo || 'Horário bloqueado'}`)}" class="${classes} agenda-block-edit"${estilo}>${texto}</button>`;
 }
 
 function eventosFiltrados() {
@@ -2745,7 +2861,7 @@ function renderizarDia() {
         const fim = new Date(String(b.data_hora_fim).replace(' ', 'T'));
         const top = ((inicio.getHours() * 60 + inicio.getMinutes()) - horaInicial * 60) * pixelsPorHora / 60;
         const alturaBloqueio = Math.max(26, ((fim.getHours() * 60 + fim.getMinutes()) - (inicio.getHours() * 60 + inicio.getMinutes())) * pixelsPorHora / 60);
-        return `<div title="${escaparHtml(b.motivo || 'Horário bloqueado')}" class="calendar-blocked absolute left-1 right-1 z-[1] overflow-hidden rounded-md p-2 text-[11px]" style="top:${top}px;height:${alturaBloqueio}px">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))}–${escaparHtml(String(b.data_hora_fim).slice(11, 16))} Bloqueado${b.motivo ? ` · ${escaparHtml(b.motivo)}` : ''}</div>`;
+        return botaoBloqueio(b, 'calendar-blocked absolute left-1 right-1 z-[1] overflow-hidden rounded-md p-2 text-[11px]', `${escaparHtml(String(b.data_hora_inicio).slice(11, 16))}–${escaparHtml(String(b.data_hora_fim).slice(11, 16))} Bloqueado${b.motivo ? ` · ${escaparHtml(b.motivo)}` : ''}`, ` style="top:${top}px;height:${alturaBloqueio}px"`);
       }).join('');
       return `<div data-calendar-prof="${Number(profissional.id)}" class="agenda-day-professional-column relative border-r bg-white" style="--agenda-column-height:${altura}px;height:${altura}px">
         <div class="agenda-day-professional-name"><span class="agenda-day-professional-dot" style="background-color:${colorProfissional(profissional.id)}"></span>${escaparHtml(profissional.nome)}</div>
@@ -2790,7 +2906,7 @@ function renderizarSemana() {
       const bloqueiosDia = bloqueiosAtuais.filter(b => b.data_hora_inicio.slice(0, 10) === iso);
       return `<section class="agenda-week-day min-h-[520px]"><button type="button" data-mini-date="${iso}" class="block w-full border-b bg-gray-50 p-3 text-center hover:bg-purple-50"><span class="block text-xs text-gray-500">${cabecalho[indice]}</span><span class="mt-1 inline-flex h-8 w-8 items-center justify-center rounded-full ${iso === document.getElementById('filtroData').value ? 'bg-purple-600 text-white' : ''}">${dia.getDate()}</span></button>
         <div class="space-y-2 p-2">${eventosDia.map(a => cartaoAgendamento(a, true)).join('')}
-        ${bloqueiosDia.map(b => `<div class="calendar-blocked rounded p-2 text-xs">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))} Bloqueado</div>`).join('')}
+        ${bloqueiosDia.map(b => botaoBloqueio(b, 'calendar-blocked rounded p-2 text-xs', `${escaparHtml(String(b.data_hora_inicio).slice(11, 16))} Bloqueado`)).join('')}
         ${!eventosDia.length && !bloqueiosDia.length ? '<p class="py-5 text-center text-xs text-gray-400">Sem agendamentos</p>' : ''}</div>
       </section>`;
     }).join('')}
@@ -2824,14 +2940,14 @@ function renderizarMes() {
           ${linkWhatsAppAgendamento(a, true)}
         </div>`;
       }),
-      ...bloqueiosDia.map(b => `<span class="agenda-month-event agenda-month-blocked" title="${escaparHtml(b.motivo || 'Horário bloqueado')}">${escaparHtml(String(b.data_hora_inicio).slice(11, 16))} Bloqueado</span>`),
+      ...bloqueiosDia.map(b => botaoBloqueio(b, 'agenda-month-event agenda-month-blocked', `${escaparHtml(String(b.data_hora_inicio).slice(11, 16))} Bloqueado`)),
     ];
     html += `<div data-mini-date="${iso}" class="agenda-month-day min-h-28 overflow-hidden border-b border-r p-2 text-left align-top"><button type="button" class="agenda-month-day-label w-full text-left" aria-label="Abrir agenda de ${nomeDia}, ${dia}"><span class="agenda-month-day-number ${iso === document.getElementById('filtroData').value ? 'text-purple-700' : 'text-gray-700'}">${dia}</span><span class="agenda-month-day-name">${nomeDia}</span></button>${itensDia.slice(0, 3).join('')}${itensDia.length > 3 ? `<span class="text-[10px] text-gray-500">+${itensDia.length - 3} mais</span>` : ''}</div>`;
   }
   html += '</div>';
   document.getElementById('gradeHorarios').innerHTML = `<div class="overflow-x-auto">${html}</div>`;
   document.getElementById('gradeHorarios').querySelectorAll('[data-mini-date]').forEach(celula => celula.addEventListener('click', event => {
-    if (event.target.closest('a.agenda-month-whatsapp')) return;
+    if (event.target.closest('a.agenda-month-whatsapp, [data-bloqueio-id]')) return;
     document.getElementById('filtroData').value = celula.dataset.miniDate;
     modoAgenda = 'day';
     atualizarBotoesModo();
@@ -2840,6 +2956,7 @@ function renderizarMes() {
 }
 
 function renderizarAgenda() {
+  if (estadoBloqueios !== 'pronto') return;
   if (modoAgenda === 'day') renderizarDia();
   else if (modoAgenda === 'week') renderizarSemana();
   else renderizarMes();
@@ -2854,19 +2971,29 @@ function atualizarBotoesModo() {
 }
 
 async function carregarAgenda() {
+  const sequencia = ++sequenciaAgenda;
   const { inicio, fim } = periodoAtual();
   const container = document.getElementById('gradeHorarios');
   atualizarTituloPeriodo();
   renderizarMiniCalendario();
   container.innerHTML = '<p class="p-6 text-sm text-gray-400">Carregando agenda...</p>';
+  estadoBloqueios = 'carregando';
+  renderizarListaBloqueios();
   try {
     const res = await fetch(`${BASE}?acao=listar_periodo&inicio=${dataIso(inicio)}&fim=${dataIso(fim)}`);
     const json = await res.json();
     if (!res.ok || !json.ok) throw new Error(json.erro || 'Não foi possível carregar a agenda.');
+    if (sequencia !== sequenciaAgenda) return;
     agendamentosAtuais = json.agendamentos;
     bloqueiosAtuais = json.bloqueios;
+    estadoBloqueios = 'pronto';
+    renderizarListaBloqueios();
     renderizarAgenda();
   } catch (erro) {
+    if (sequencia !== sequenciaAgenda) return;
+    estadoBloqueios = 'erro';
+    erroCarregarBloqueios = erro.message || 'Falha ao carregar agenda.';
+    renderizarListaBloqueios();
     container.innerHTML = `<p role="alert" class="p-6 text-sm text-red-700">${escaparHtml(erro.message || 'Falha ao carregar agenda.')}</p>`;
   }
 }
@@ -2978,6 +3105,8 @@ document.addEventListener('click', evento => {
 document.addEventListener('keydown', evento => {
   if (evento.key === 'Escape') {
     if (!modalConfiguracaoAgenda.classList.contains('hidden')) fecharConfiguracaoAgenda();
+    if (!document.getElementById('modalListaBloqueios').classList.contains('hidden')) fecharListaBloqueios();
+    else if (!document.getElementById('modalBloqueio').classList.contains('hidden')) fecharBloqueio();
     fecharPainelProfissionais();
   }
 });
@@ -2992,33 +3121,158 @@ document.getElementById('toggleLegenda').addEventListener('click', evento => {
 });
 document.getElementById('atualizarAgenda').addEventListener('click', carregarAgenda);
 
-function abrirBloqueio() {
-  document.getElementById('bloqueioData').value = document.getElementById('filtroData').value;
-  document.getElementById('modalBloqueio').classList.remove('hidden');
-  document.getElementById('modalBloqueio').classList.add('flex');
+function renderizarListaBloqueios() {
+  const conteudo = document.getElementById('conteudoListaBloqueios');
+  if (estadoBloqueios === 'carregando') {
+    conteudo.textContent = 'Carregando horários bloqueados...';
+    return;
+  }
+  if (estadoBloqueios === 'erro') {
+    conteudo.innerHTML = `<p role="alert">${escaparHtml(erroCarregarBloqueios)}</p><button type="button" id="tentarCarregarBloqueios" class="agenda-secondary-link">Tentar novamente</button>`;
+    return;
+  }
+  if (!bloqueiosAtuais.length) {
+    conteudo.textContent = 'Nenhum horário bloqueado neste período.';
+    return;
+  }
+  conteudo.innerHTML = bloqueiosAtuais.map(b => {
+    const inicio = String(b.data_hora_inicio);
+    const fim = String(b.data_hora_fim);
+    const dataFim = fim.slice(0, 10) !== inicio.slice(0, 10) ? `${formatarDataBR(fim.slice(0, 10))} ` : '';
+    const profissional = b.profissional_id ? (b.profissional_nome || 'Profissional indisponível') : 'Todos os profissionais';
+    return `<article class="agenda-block-list-item">
+      <div><strong>${escaparHtml(formatarDataBR(inicio.slice(0, 10)))} · ${escaparHtml(inicio.slice(11, 16))}–${escaparHtml(dataFim)}${escaparHtml(fim.slice(11, 16))}</strong>
+      <span>${escaparHtml(profissional)}</span><span>${escaparHtml(b.motivo || 'Sem motivo informado')}</span></div>
+      ${podeGerenciarBloqueio(b) ? `<button type="button" class="agenda-secondary-link" data-bloqueio-id="${Number(b.id)}">Editar</button>` : '<span>Somente leitura</span>'}
+    </article>`;
+  }).join('');
+}
+
+function fecharListaBloqueios() {
+  const modal = document.getElementById('modalListaBloqueios');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  modal.setAttribute('aria-hidden', 'true');
+}
+
+function abrirListaBloqueios() {
+  renderizarListaBloqueios();
+  const modal = document.getElementById('modalListaBloqueios');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  modal.setAttribute('aria-hidden', 'false');
+  document.getElementById('fecharListaBloqueios').focus();
+}
+
+function abrirBloqueio(bloqueio = null) {
+  const form = document.getElementById('formBloqueio');
+  form.reset();
+  preencherProfissionaisBloqueio();
+  bloqueioEmEdicaoId = bloqueio ? Number(bloqueio.id) : 0;
+  const seletor = document.getElementById('bloqueioProfissional');
+  if (bloqueio) {
+    const profissionalId = String(bloqueio.profissional_id || 0);
+    if (![...seletor.options].some(opcao => opcao.value === profissionalId)) {
+      seletor.add(new Option(`${bloqueio.profissional_nome || 'Profissional indisponível'} (inativo)`, profissionalId));
+    }
+    seletor.value = profissionalId;
+    form.elements.data.value = String(bloqueio.data_hora_inicio).slice(0, 10);
+    form.elements.hora_inicio.value = String(bloqueio.data_hora_inicio).slice(11, 16);
+    form.elements.hora_fim.value = String(bloqueio.data_hora_fim).slice(11, 16);
+    form.elements.motivo.value = bloqueio.motivo || '';
+  } else {
+    form.elements.data.value = document.getElementById('filtroData').value;
+  }
+  const dataFim = document.getElementById('bloqueioDataFim');
+  const variosDias = bloqueio && String(bloqueio.data_hora_inicio).slice(0, 10) !== String(bloqueio.data_hora_fim).slice(0, 10);
+  dataFim.disabled = !variosDias;
+  dataFim.required = Boolean(variosDias);
+  dataFim.value = variosDias ? String(bloqueio.data_hora_fim).slice(0, 10) : '';
+  document.getElementById('campoBloqueioDataFim').classList.toggle('hidden', !variosDias);
+  document.getElementById('campoBloqueioDataFim').classList.toggle('block', Boolean(variosDias));
+  document.getElementById('tituloBloqueio').textContent = bloqueio ? 'Editar horário bloqueado' : 'Bloquear horário';
+  document.getElementById('salvarBloqueio').textContent = bloqueio ? 'Salvar alterações' : 'Bloquear';
+  document.getElementById('excluirBloqueio').classList.toggle('hidden', !bloqueio);
+  document.getElementById('erroBloqueio').classList.add('hidden');
+  document.getElementById('statusBloqueio').textContent = '';
+  fecharListaBloqueios();
+  const modal = document.getElementById('modalBloqueio');
+  modal.classList.remove('hidden');
+  modal.classList.add('flex');
+  modal.setAttribute('aria-hidden', 'false');
+  seletor.focus();
 }
 function fecharBloqueio() {
-  document.getElementById('modalBloqueio').classList.add('hidden');
-  document.getElementById('modalBloqueio').classList.remove('flex');
+  if (salvandoBloqueio) return;
+  const modal = document.getElementById('modalBloqueio');
+  modal.classList.add('hidden');
+  modal.classList.remove('flex');
+  modal.setAttribute('aria-hidden', 'true');
 }
-document.getElementById('bloquearHorario').addEventListener('click', abrirBloqueio);
-document.getElementById('formBloqueio').addEventListener('submit', async event => {
-  event.preventDefault();
-  const dados = new URLSearchParams(new FormData(event.currentTarget));
-  dados.set('acao', 'bloquear');
-  dados.set('csrf_token', csrfToken);
+
+async function enviarBloqueio(dados) {
+  if (salvandoBloqueio) return;
+  salvandoBloqueio = true;
+  const salvar = document.getElementById('salvarBloqueio');
+  const excluir = document.getElementById('excluirBloqueio');
+  salvar.disabled = excluir.disabled = true;
   const erro = document.getElementById('erroBloqueio');
+  erro.classList.add('hidden');
+  dados.set('csrf_token', csrfToken);
   try {
     const resposta = await fetch(BASE, { method: 'POST', body: dados });
     const json = await resposta.json();
-    if (!resposta.ok || !json.ok) throw new Error(json.erro || 'Não foi possível bloquear o horário.');
+    if (!resposta.ok || !json.ok) throw new Error(json.erro || 'Não foi possível salvar o bloqueio.');
+    salvandoBloqueio = false;
     fecharBloqueio();
-    event.currentTarget.reset();
-    carregarAgenda();
+    document.getElementById('statusBloqueio').textContent = json.mensagem;
+    await carregarAgenda();
   } catch (falha) {
-    erro.textContent = falha.message;
+    erro.textContent = falha.message || 'Não foi possível salvar ou excluir o bloqueio.';
     erro.classList.remove('hidden');
+  } finally {
+    salvandoBloqueio = false;
+    salvar.disabled = excluir.disabled = false;
   }
+}
+
+document.getElementById('bloquearHorario').addEventListener('click', () => abrirBloqueio());
+document.getElementById('listarBloqueios').addEventListener('click', abrirListaBloqueios);
+document.getElementById('fecharListaBloqueios').addEventListener('click', fecharListaBloqueios);
+document.getElementById('modalListaBloqueios').addEventListener('click', async event => {
+  const botao = event.target.closest('[data-bloqueio-id]');
+  if (botao) {
+    const bloqueio = bloqueiosAtuais.find(b => Number(b.id) === Number(botao.dataset.bloqueioId));
+    if (bloqueio && podeGerenciarBloqueio(bloqueio)) abrirBloqueio(bloqueio);
+  } else if (event.target.closest('#tentarCarregarBloqueios')) {
+    estadoBloqueios = 'carregando';
+    renderizarListaBloqueios();
+    try {
+      await carregarOpcoes();
+      await carregarAgenda();
+    } catch (erro) {
+      estadoBloqueios = 'erro';
+      erroCarregarBloqueios = erro.message || 'Não foi possível carregar a agenda.';
+      renderizarListaBloqueios();
+    }
+  }
+});
+document.getElementById('gradeHorarios').addEventListener('click', event => {
+  const botao = event.target.closest('[data-bloqueio-id]');
+  if (!botao) return;
+  const bloqueio = bloqueiosAtuais.find(b => Number(b.id) === Number(botao.dataset.bloqueioId));
+  if (bloqueio && podeGerenciarBloqueio(bloqueio)) abrirBloqueio(bloqueio);
+});
+document.getElementById('formBloqueio').addEventListener('submit', event => {
+  event.preventDefault();
+  const dados = new URLSearchParams(new FormData(event.currentTarget));
+  dados.set('acao', bloqueioEmEdicaoId ? 'editar_bloqueio' : 'bloquear');
+  if (bloqueioEmEdicaoId) dados.set('id', String(bloqueioEmEdicaoId));
+  enviarBloqueio(dados);
+});
+document.getElementById('excluirBloqueio').addEventListener('click', () => {
+  if (!bloqueioEmEdicaoId || salvandoBloqueio || !window.confirm('Deseja excluir este horário bloqueado?')) return;
+  enviarBloqueio(new URLSearchParams({ acao: 'excluir_bloqueio', id: String(bloqueioEmEdicaoId) }));
 });
 
 async function carregarHorarios() {
@@ -3065,6 +3319,9 @@ carregarOpcoes().then(() => {
 }).catch(erro => {
   document.getElementById('gradeHorarios').textContent = erro.message;
   document.getElementById('horariosConteudo').textContent = erro.message;
+  estadoBloqueios = 'erro';
+  erroCarregarBloqueios = erro.message || 'Não foi possível carregar a agenda.';
+  renderizarListaBloqueios();
 });
 </script>
 

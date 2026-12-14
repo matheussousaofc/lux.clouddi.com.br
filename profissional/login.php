@@ -58,16 +58,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>">
 <title>Login do profissional · UPLY</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="/assets/css/lux-theme.css">
+<link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>">
 </head>
 <body class="app-theme app-auth bg-gray-50 min-h-screen flex items-center justify-center">
 
 <div class="bg-white rounded-xl shadow p-8 w-full max-w-sm">
   <a class="auth-brand" href="/" aria-label="UPLY — página inicial">
-    <img class="auth-brand__logo" src="/assets/img/logo.png" alt="UPLY">
+    <img class="auth-brand__logo" src="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/logo.png'), ENT_QUOTES, 'UTF-8') ?>" alt="UPLY">
   </a>
   <h1 class="text-lg font-bold text-gray-800 mb-1">Acesso do profissional</h1>
   <p class="text-sm text-gray-500 mb-6">Entre com o e-mail e senha cadastrados pelo seu responsável.</p>

@@ -91,7 +91,7 @@ if ($imprimirId) {
     $stmt->execute([$imprimirId]);
     $pagamentosImpressao = $stmt->fetchAll();
     ?>
-    <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="/assets/img/favicon.png"><title>Comanda <?= h($linhas[0]['codigo']) ?></title>
+    <!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>"><title>Comanda <?= h($linhas[0]['codigo']) ?></title>
     <style>body{font:14px Arial,sans-serif;max-width:620px;margin:32px auto;color:#222}h1{font-size:20px}.linha{display:flex;justify-content:space-between;border-bottom:1px solid #ddd;padding:8px 0}.total{font-weight:bold;font-size:18px;margin-top:12px;text-align:right}.acoes{margin:20px 0}@media print{.acoes{display:none}body{margin:0 auto}}</style></head>
     <body><div class="acoes"><button onclick="window.print()">Imprimir / salvar PDF</button></div><h1>Comanda <?= h($linhas[0]['codigo']) ?></h1>
     <p>Cliente: <?= h($linhas[0]['cliente_nome']) ?><br>WhatsApp: <?= h($linhas[0]['whatsapp']) ?><br>Aberta em: <?= h($linhas[0]['aberta_em']) ?></p>
@@ -634,10 +634,10 @@ if (isset($_GET['exportar']) && $_GET['exportar'] === 'csv') {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" type="image/png" href="/assets/img/favicon.png">
+<link rel="icon" type="image/png" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/img/favicon.png'), ENT_QUOTES, 'UTF-8') ?>">
 <title>Financeiro · Caixa e comandas</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<link rel="stylesheet" href="/assets/css/lux-theme.css">
+<link rel="stylesheet" href="<?= htmlspecialchars(urlRecursoVersionado('/assets/css/lux-theme.css'), ENT_QUOTES, 'UTF-8') ?>">
 <style>:root{<?= luxThemeVariablesForCompany($companyId) ?>}</style>
 </head>
 <body class="app-theme app-owner min-h-screen bg-gray-50 text-gray-800">

@@ -1,4 +1,16 @@
 Options -Indexes
+DirectoryIndex index.php index.html
+
+<IfModule mod_headers.c>
+    <If "%{REQUEST_URI} =~ m#^/assets/#">
+        Header onsuccess unset Cache-Control
+        Header always set Cache-Control "public, no-cache"
+    </If>
+    <If "%{REQUEST_URI} =~ m#^/uploads/#">
+        Header onsuccess unset Cache-Control
+        Header always set Cache-Control "private, no-cache"
+    </If>
+</IfModule>
 
 <FilesMatch "(?i)\.(sql|md|log|bak|ini|env)$">
     Require all denied
@@ -6,6 +18,7 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteRule ^index\.html$ /index.php [R=302,L,NE]
     RewriteRule (^|/)\. - [F,L]
     RewriteRule ^database/ - [F,L]
     RewriteRule ^uploads/.*\.(?:php[0-9]*|phtml|phar|pht|shtml)(?:/.*)?$ - [F,NC,L]

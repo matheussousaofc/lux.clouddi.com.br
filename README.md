@@ -29,6 +29,17 @@ Para gerar um hash de senha master, execute `php gerar-hash.php` em um terminal 
 
 Para desenvolvimento local, crie um banco MariaDB descartável, importe nele `database/u121600320_uply.sql` e configure as credenciais do PHP. Depois, inicie o servidor PHP apenas na máquina local com `php -S 127.0.0.1:8000 -t .`. O servidor embutido do PHP não deve ser usado como servidor de produção.
 
+## Atualizações e cache
+
+- As páginas PHP usam `urlRecursoVersionado()` para gerar URLs de arquivos locais em `assets` com `?v=` e o SHA-256 do conteúdo. CSS, JavaScript, logo e favicon recebem uma nova URL quando seus arquivos mudam; arquivos iguais mantêm a mesma URL. Use o mesmo helper para novos recursos locais, inclusive fontes. Ele não versiona dependências externas nem URLs escritas dentro de CSS ou JavaScript: ao adicioná-las, providencie seu versionamento ou sua revalidação.
+- A página inicial agora é `index.php`: ela retorna `Cache-Control: no-cache`, permitindo armazenamento com revalidação. As páginas e respostas da aplicação que usam sessão, incluindo a API da agenda, retornam `private, no-store`. Não configure o servidor ou a CDN para armazenar essas respostas privadas. Imagens enviadas por usuários têm nomes aleatórios por upload; o Apache as serve com `private, no-cache`.
+- Em Apache, habilite `mod_headers`, `mod_rewrite`, `AllowOverride` e PHP para que o `.htaccess` funcione. Os arquivos de `assets` usam `public, no-cache`: podem ser mantidos em cache, mas devem ser revalidados antes do uso; quando não mudam, Apache pode responder `304`. URLs antigas de `/index.html` redirecionam para `/index.php`. A revalidação é necessária mesmo com o hash: o servidor não conserva cópias antigas dos arquivos e uma URL com hash antigo pode servir o arquivo atual. Não substitua essa política por cache longo `immutable`.
+- Em Nginx ou outro servidor, configure as mesmas políticas para `/assets/` e `/uploads/`, mantenha o PHP como índice da raiz, redirecione `/index.html` para `/index.php` e respeite os cabeçalhos gerados pelo PHP. O servidor PHP de desenvolvimento não lê `.htaccess`; ele não valida essas regras de produção.
+- Na CDN ou proxy, não ignore o parâmetro `v` na chave de cache, respeite `no-cache`/`no-store`, revalide com a origem e não aplique regras de cache forçado a HTML, API ou uploads privados. Dependências de terceiros, como o Tailwind carregado pela CDN, seguem o versionamento e as políticas do fornecedor. Não há service worker ou manifesto instalável no projeto; se forem adicionados, seu ciclo de atualização e seus caches precisam seguir a mesma estratégia.
+- Publique arquivos e código de uma mesma versão de forma coordenada em todos os servidores. Se o OPcache estiver configurado para não verificar alterações, reinicie/recarregue o PHP conforme a configuração da hospedagem. A mudança é percebida na próxima navegação ou recarga da página, não automaticamente em uma aba que permanece aberta. Um cache configurado anteriormente para manter HTML ou arquivos sem revalidação pode exigir uma invalidação inicial na CDN; as novas políticas não modificam respostas já armazenadas.
+
+Para validar após publicar, execute `php tests/assets_versioning.php` e, no navegador, abra a página, anote o `?v=` de um CSS ou JS e recarregue. Uma alteração nesse arquivo deve produzir outro hash; um arquivo inalterado deve manter o mesmo. Na aba de rede, confira `Cache-Control` e a revalidação `304` de um recurso inalterado, além de `private, no-store` nas respostas autenticadas. Faça essa conferência pela URL pública, pois CDN, proxy e configuração de produção podem alterar os cabeçalhos.
+
 ## Schema e alterações de banco
 
 O dump-base inclui estruturas usadas por funcionalidades atuais, entre elas configurações da empresa, planos e assinaturas, campos de observação dos agendamentos, data de nascimento opcional dos clientes e vínculo entre pagamentos de comanda e lançamentos de caixa. Esses elementos no dump não constituem uma migração para bancos existentes.
@@ -44,6 +55,10 @@ O catálogo de serviços permite cadastrar e editar categorias e serviços por e
 Ao concluir um agendamento, o recebimento é lançado na comanda vinculada ou em uma nova comanda e sincronizado ao caixa; a taxa de comissão é registrada por serviço para preservar o histórico. O relatório separa comissões apuradas de pagamentos efetivamente lançados no caixa.
 
 A agenda aceita um ou mais serviços por atendimento; duração e valor são somados para sugerir horários. As opções e a gravação respeitam o expediente empresarial configurado, recusando horários fora dele ou que ultrapassem o fechamento. Horários de início e término usam HH:MM em 24 horas.
+
+A lista “Horários bloqueados” permite consultar os bloqueios do período, editá-los ou excluí-los mediante confirmação. Profissionais sem permissão para gerenciar a agenda geral podem alterar apenas seus próprios bloqueios.
+
+A integração de bloqueios pode ser verificada com `php tests/agenda_bloqueios.php` em um servidor local com banco descartável, definindo `AGENDA_TESTE_DESCARTAVEL=1`, `AGENDA_TESTE_URL`, `AGENDA_TESTE_EMAIL`, `AGENDA_TESTE_SENHA` e `AGENDA_TESTE_PROFISSIONAL` (ID de um profissional ativo). O teste cria e exclui um bloqueio; nunca o execute com dados reais.
 
 A exclusão de um agendamento pede confirmação. Se houver itens de comanda associados, eles são preservados e desvinculados do agendamento; os pagamentos continuam ligados às comandas.
 
